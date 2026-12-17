@@ -29,7 +29,7 @@ export async function conectarWhatsApp(uid, { aoConectar } = {}) {
   try { ({ version } = await fetchLatestBaileysVersion()); } catch { /* usa a versão padrão */ }
   const s = { status: 'abrindo', qr: null, numero: null, erro: null, sock: null };
   sessoes.set(uid, s);
-  const sock = makeWASocket({ auth: state, logger, version, printQRInTerminal: false, browser: ['Afilia+', 'Chrome', '1.0'], markOnlineOnConnect: false });
+  const sock = makeWASocket({ auth: state, logger, version, printQRInTerminal: false, browser: ['Chô Turbo IA', 'Chrome', '1.0'], markOnlineOnConnect: false });
   s.sock = sock;
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async u => {

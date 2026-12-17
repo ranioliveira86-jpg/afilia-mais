@@ -1,4 +1,4 @@
-/* Afilia+ · painel web (sem framework). Fala com o servidor em /api. */
+/* Chô Turbo IA · painel web (sem framework). Fala com o servidor em /api. */
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -95,14 +95,14 @@ function mockup(canal, o, tpl) {
 const ROTAS = [['painel', 'Painel'], ['emalta', 'Em alta'], ['lotes', 'Lotes'], ['agenda', 'Agenda'], ['historico', 'Histórico'], ['modelos', 'Mensagens'], ['conexoes', 'Conexões']];
 const BROTAS = [['painel', 'Painel'], ['emalta', 'Em alta'], ['lotes', 'Lotes'], ['agenda', 'Agenda'], ['mais', 'Mais']];
 const rota = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'painel'; };
-const head = (t, p, extra = '') => `<div class="head"><div><div class="mobile-brand" style="margin-bottom:10px"><img src="/marca/icone-64.png" alt=""><b style="font-family:var(--f-display);font-weight:700">Afilia<span style="color:var(--roxo)">+</span></b>${S.eu?.demo ? '<span class="badge-demo">demonstração</span>' : ''}</div><h1>${t}</h1>${p ? `<p>${p}</p>` : ''}</div>${extra}</div>`;
+const head = (t, p, extra = '') => `<div class="head"><div><div class="mobile-brand" style="margin-bottom:10px"><img src="/marca/icone-64.png" alt=""><b style="font-family:var(--f-display);font-weight:800;background:linear-gradient(90deg,#FF009C,#B45CFF);-webkit-background-clip:text;background-clip:text;color:transparent">Chô Turbo IA</b>${S.eu?.demo ? '<span class="badge-demo">demonstração</span>' : ''}</div><h1>${t}</h1>${p ? `<p>${p}</p>` : ''}</div>${extra}</div>`;
 
 function shell() {
   const eu = S.eu, admin = eu.usuario.papel === 'admin';
   const rotas = admin ? [...ROTAS, ['clientes', 'Clientes']] : ROTAS;
   return `<div class="app">
   <aside class="side">
-    <a class="brand-logo" href="#painel"><img src="/marca/icone-192.png" alt=""><div><b>Afilia<span>+</span></b><small>Ofertas de afiliado</small></div></a>
+    <a class="brand-logo" href="#painel"><img src="/marca/icone-192.png" alt=""><div><b>Chô Turbo IA</b><small>Seu assistente de afiliado</small></div></a>
     ${admin && eu.contas.length > 1 ? `<label class="field" style="padding:0 6px"><span class="label" style="color:var(--side-muted)">Conta em uso</span><select class="input" id="contasel">${eu.contas.map(c => `<option value="${c.id}" ${c.id === eu.conta.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>` : ''}
     <nav class="nav" id="nav">${rotas.map(([k, l]) => `<a href="#${k}" data-r="${k}">${ic(k)}${l}</a>`).join('')}</nav>
     <div class="side-foot">
@@ -118,14 +118,14 @@ function shell() {
 
 function telaLogin() {
   $('#root').innerHTML = `<div class="login"><div><form class="card" id="flogin">
-    <div class="brand-logo"><img src="/marca/icone-192.png" alt=""><div><b>Afilia<span>+</span></b><small>Ofertas de afiliado no automático</small></div></div>
+    <div class="brand-logo"><img src="/marca/icone-192.png" alt=""><div><b>Chô Turbo IA</b><small>Seu assistente de afiliado Shopee</small></div></div>
     <h2 style="margin-top:6px">Entrar</h2>
     <label class="field"><span>E-mail</span><input class="input" name="email" type="email" autocomplete="username" required></label>
     <label class="field"><span>Senha</span><input class="input" name="senha" type="password" autocomplete="current-password" required></label>
     <div class="err" id="lerr" hidden></div>
     <button class="btn primary" type="submit">Entrar →</button>
     <small class="muted">Esqueceu a senha? Fale com a administradora da sua conta.</small>
-  </form><p class="slogan">Automatize a divulgação de ofertas de afiliados e aumente seus ganhos.</p></div></div>`;
+  </form><p class="slogan">Menos tempo garimpando, mais tempo vendendo.</p></div></div>`;
   $('#flogin').onsubmit = async e => {
     e.preventDefault(); const f = new FormData(e.target);
     try { await POST('/api/login', { email: f.get('email'), senha: f.get('senha') }); await iniciar(); }
@@ -433,3 +433,15 @@ async function iniciar() {
 }
 setInterval(async () => { if (!S.eu || document.hidden) return; try { S.envios = await GET('/api/envios'); if (['painel', 'historico'].includes(rota()) && !$('#ov')) renderView(); } catch { /* ignora */ } }, 60000);
 iniciar();
+
+/* Dentro do Telegram (botão Abrir do bot): tela cheia, cores do app e links externos abrindo fora. */
+const tg = window.Telegram?.WebApp;
+if (tg?.initData !== undefined && tg.platform && tg.platform !== 'unknown') {
+  try { tg.ready(); tg.expand(); tg.setHeaderColor('#0C0712'); tg.setBackgroundColor('#0C0712'); } catch {}
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href^="http"]');
+    if (!a || a.host === location.host) return;
+    e.preventDefault();
+    try { tg.openLink(a.href); } catch { window.open(a.href, '_blank'); }
+  });
+}

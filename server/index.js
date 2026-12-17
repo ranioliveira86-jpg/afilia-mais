@@ -298,4 +298,4 @@ app.use((req, res) => res.sendFile(path.join(raiz, 'public', 'index.html')));
 primeiroAcesso();
 iniciarAgenda();
 reabrirSessoes();
-app.listen(config.port, () => console.log(`Afilia+ rodando na porta ${config.port}${config.demo ? ' (modo demonstração)' : ''}`));
+app.listen(config.port, () => console.log(`Chô Turbo IA rodando na porta ${config.port}${config.demo ? ' (modo demonstração)' : ''}`));
