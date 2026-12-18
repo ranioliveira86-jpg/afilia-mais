@@ -7,7 +7,7 @@ import { modelosDe, preencher } from './modelos.js';
 import { linkAfiliado } from './shopee.js';
 import { enviarWhatsApp, statusWhatsApp } from './canais/whatsapp.js';
 import { enviarTelegram } from './canais/telegram.js';
-import { postarFeed, postarStory } from './canais/instagram.js';
+import { postarFeed, postarStory, renovarSeNecessario } from './canais/instagram.js';
 
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const brl = n => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -45,10 +45,11 @@ export async function executarLote(uid, loteId, chave, origem = 'agenda') {
   const shopee = lerConexao(uid, 'shopee');
   const lote = loteParaJson(row, shopee.dados.afiliadoId);
   const tg = lerConexao(uid, 'telegram');
+  await renovarSeNecessario(uid);
   const ig = lerConexao(uid, 'instagram');
   const tpl = modelosDe(uid);
   const d = lote.destinos || {};
-  const igCred = { igUserId: ig.dados.igUserId, accessToken: ig.segredo.accessToken };
+  const igCred = { igUserId: ig.dados.igUserId, accessToken: ig.segredo.accessToken, graph: ig.dados.graph };
   const tgCred = { token: tg.segredo.token, chatId: tg.dados.chat };
   const waOk = statusWhatsApp(uid).status === 'conectado';
   let falhas = 0;

@@ -19,6 +19,11 @@ export const config = {
   },
   instagram: {
     graph: env.IG_GRAPH_URL || 'https://graph.facebook.com/v21.0',
+    // Entrar com Instagram (Business Login). Valores do app na Meta, só nas variáveis do Railway.
+    loginGraph: env.IG_LOGIN_GRAPH_URL || 'https://graph.instagram.com',
+    appId: env.INSTAGRAM_APP_ID || '',
+    appSecret: env.INSTAGRAM_APP_SECRET || '',
   },
 };
+export const instagramLoginConfigured = () => Boolean(config.instagram.appId && config.instagram.appSecret);
 export const shopeeConfigured = () => Boolean(config.shopee.appId && config.shopee.secret);

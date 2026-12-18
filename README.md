@@ -20,7 +20,7 @@ Site e app web para agendar e disparar ofertas de afiliado da Shopee em grupos d
 ## Ainda a validar ou fazer
 
 - **Link de afiliado do cliente**: hoje o link é montado no formato `an_redir` com o ID de afiliado do cliente. Precisa de um teste real (uma compra pelo link) para confirmar que a comissão cai na conta do cliente. Se não cair, a alternativa é cada cliente gerar os links pela própria chave.
-- **Instagram**: precisa de um app na Meta com permissão de publicação aprovada. Por enquanto o ID da conta e o token são colados na tela; o botão "Entrar com Facebook" vem depois.
+- **Instagram**: botão "Entrar com Instagram" (Business Login). A cliente entra com usuário e senha do Instagram e autoriza; o app guarda o token de 60 dias e renova sozinho antes de disparar. Precisa das variáveis `INSTAGRAM_APP_ID` e `INSTAGRAM_APP_SECRET` (do app na Meta) e do endereço `https://SEU-DOMINIO/api/instagram/retorno` cadastrado como URI de redirecionamento OAuth no app. Sem as variáveis, a tela continua com o ID e o token colados. Enquanto o app da Meta estiver em modo desenvolvimento, só contas adicionadas como testadoras entram; para qualquer cliente é preciso a análise do app (acesso avançado).
 - **WhatsApp**: usa WhatsApp Web (não oficial). Use chip dedicado e ritmo de envio humano.
 - Painel de ganhos (comissões e pedidos) e ofertas avulsas ficaram para a próxima etapa.
 

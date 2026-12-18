@@ -313,11 +313,14 @@ function vConexoes() {
       <div class="row"><button class="btn ${c.telegram.ok ? '' : 'primary'}" type="submit">${c.telegram.ok ? 'Salvar e testar' : 'Conectar Telegram'}</button>${c.telegram.ok ? '<button class="btn sm ghost danger" type="button" data-off="telegram">Desconectar</button>' : ''}</div></form>
     </div>
     <div class="card conn"><div class="conn-h"><div class="logo" style="background:var(--ig)">I</div><div style="flex:1"><h2>Instagram</h2>${c.instagram.ok ? `<span class="ok-t">● ${esc(c.instagram.usuario)}</span>` : estado(false)}</div></div>
-      <p class="muted">Conta profissional ligada a uma Página do Facebook. Publica o carrossel no feed e os stories pela API oficial da Meta (até 100 publicações por dia).</p>
+      ${c.instagram.loginDisponivel ? `<p class="muted">Conta profissional (comercial ou criador). Você entra com o usuário e a senha do Instagram e autoriza, sem precisar de ID nem de token. Publica o carrossel no feed e os stories pela API oficial da Meta.</p>
+      <div class="row"><a class="btn ${c.instagram.ok ? '' : 'primary'}" href="/api/instagram/entrar">${c.instagram.ok ? 'Entrar de novo com Instagram' : 'Entrar com Instagram'}</a>${c.instagram.ok ? '<button class="btn sm ghost danger" type="button" data-off="instagram">Desconectar</button>' : ''}</div>
+      <details style="margin-top:12px"><summary class="muted" style="cursor:pointer">Conectar com ID e token (avançado)</summary>` : ''}
+      ${c.instagram.loginDisponivel ? "" : '<p class="muted">Conta profissional ligada a uma Página do Facebook. Publica o carrossel no feed e os stories pela API oficial da Meta.</p>'}
       <form class="form" id="fig" style="gap:10px"><label class="field"><span>ID da conta do Instagram</span><input class="input" name="igUserId" inputmode="numeric" value="${esc(c.instagram.igUserId || '')}" placeholder="17841400000000000"></label>
       <label class="field"><span>Token de acesso (longa duração)</span><input class="input" name="accessToken" type="password" autocomplete="off" placeholder="${c.instagram.ok ? 'Guardado com segurança. Cole outro para trocar.' : 'EAAG...'}"></label>
-      <small class="muted">A agência gera esses dados no painel de desenvolvedores da Meta. Em breve vira um botão "Entrar com Facebook".</small>
-      <div class="row"><button class="btn ${c.instagram.ok ? '' : 'primary'}" type="submit">${c.instagram.ok ? 'Salvar e testar' : 'Conectar Instagram'}</button>${c.instagram.ok ? '<button class="btn sm ghost danger" type="button" data-off="instagram">Desconectar</button>' : ''}</div></form>
+      <small class="muted">Esses dados vêm do painel de desenvolvedores da Meta.</small>
+      <div class="row"><button class="btn ${c.instagram.ok ? '' : 'primary'}" type="submit">${c.instagram.ok ? 'Salvar e testar' : 'Conectar Instagram'}</button>${c.instagram.ok && !c.instagram.loginDisponivel ? '<button class="btn sm ghost danger" type="button" data-off="instagram">Desconectar</button>' : ''}</div></form>${c.instagram.loginDisponivel ? '</details>' : ''}
     </div></div>`;
 }
 let waPoll;
@@ -433,6 +436,16 @@ async function iniciar() {
 }
 setInterval(async () => { if (!S.eu || document.hidden) return; try { S.envios = await GET('/api/envios'); if (['painel', 'historico'].includes(rota()) && !$('#ov')) renderView(); } catch { /* ignora */ } }, 60000);
 iniciar();
+
+/* Volta do "Entrar com Instagram": avisa o resultado e limpa o endereço. */
+{
+  const ig = new URLSearchParams(location.search).get('instagram');
+  if (ig) {
+    const msg = { ok: ['Instagram conectado'], cancelado: ['Login do Instagram cancelado', 1], invalido: ['O login expirou. Tente de novo.', 1], erro: ['Não foi possível conectar o Instagram. Confira se a conta é profissional.', 1], indisponivel: ['Entrar com Instagram ainda não está ativo.', 1] }[ig];
+    history.replaceState(null, '', location.pathname + location.hash);
+    if (msg) setTimeout(() => toast(msg[0], msg[1]), 800);
+  }
+}
 
 /* Dentro do Telegram (botão Abrir do bot): tela cheia, cores do app e links externos abrindo fora. */
 const tg = window.Telegram?.WebApp;
