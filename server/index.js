@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { config, shopeeConfigured } from './config.js';
+import { config, shopeeConfigured, instagramLoginConfigured } from './config.js';
 import { db, J, agora } from './db.js';
 import { hashSenha, conferirSenha, gerarToken } from './seguranca.js';
 import { buscarProdutos, extrairAfiliado, imagemDemo, linkAfiliado, produtosDemo } from './shopee.js';
@@ -9,7 +9,7 @@ import { conexoesPublicas, lerConexao, salvarConexao, removerConexao } from './c
 import { MODELOS_PADRAO, modelosDe } from './modelos.js';
 import { executarLote, iniciarAgenda, loteParaJson } from './disparos.js';
 import { testarBot, infoChat } from './canais/telegram.js';
-import { testarInstagram } from './canais/instagram.js';
+import { testarInstagram, urlLoginInstagram, concluirLoginInstagram } from './canais/instagram.js';
 import { conectarWhatsApp, desconectarWhatsApp, gruposWhatsApp, statusWhatsApp, reabrirSessoes } from './canais/whatsapp.js';
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -263,6 +263,35 @@ app.post('/api/conexoes/instagram', auth, rota(async (req, res) => {
   salvarConexao(req.uid, 'instagram', { igUserId, usuario: '@' + info.username, tipo: info.account_type }, { accessToken });
   res.json({ ok: true });
 }));
+
+// Entrar com Instagram: a cliente autoriza na página do Instagram e volta pelo endereço de retorno.
+// Esse endereço precisa estar igual ao cadastrado no app da Meta.
+const estadosIG = new Map();
+const retornoIG = req => `${config.publicUrl || `${req.protocol}://${req.get('host')}`}/api/instagram/retorno`;
+
+app.get('/api/instagram/entrar', auth, (req, res) => {
+  if (!instagramLoginConfigured()) return res.redirect('/?instagram=indisponivel#conexoes');
+  for (const [k, v] of estadosIG) if (v.ate < agora()) estadosIG.delete(k);
+  const state = gerarToken();
+  estadosIG.set(state, { uid: req.uid, ate: agora() + 10 * 60000 });
+  res.redirect(urlLoginInstagram(retornoIG(req), state));
+});
+
+app.get('/api/instagram/retorno', auth, async (req, res) => {
+  const volta = r => res.redirect(`/?instagram=${r}#conexoes`);
+  const est = estadosIG.get(String(req.query.state || ''));
+  estadosIG.delete(String(req.query.state || ''));
+  if (!est || est.ate < agora() || est.uid !== req.uid) return volta('invalido');
+  if (req.query.error || !req.query.code) return volta('cancelado');
+  try {
+    const { accessToken, ...dados } = await concluirLoginInstagram(req.query.code, retornoIG(req));
+    salvarConexao(req.uid, 'instagram', dados, { accessToken });
+    volta('ok');
+  } catch (e) {
+    console.warn('[instagram] login falhou:', e.message);
+    volta('erro');
+  }
+});
 
 app.post('/api/conexoes/whatsapp', auth, rota(async (req, res) => {
   const uid = req.uid;
