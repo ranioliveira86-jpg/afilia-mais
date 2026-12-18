@@ -77,18 +77,45 @@ async function concluirLoginUnificado(code, redirectUri) {
   const t = await g(graph, 'GET', 'oauth/access_token', { client_id: appId, client_secret: appSecret, redirect_uri: redirectUri, code: String(code || '') });
   const accessToken = t.access_token;
   if (!accessToken) throw new Error('Instagram: a Meta não devolveu o token.');
-  let igUserId = null;
+  // Descobre qual conta do Instagram a pessoa liberou. O Meta guarda isso nos escopos
+  // granulares do token; o nome do escopo e a forma da lista variam, então testa todos.
+  let igUserId = null, eu = null;
+  const motivos = [];
+  const tentar = async id => {
+    try { eu = await testarInstagram({ igUserId: id, accessToken, graph }); igUserId = id; return true; }
+    catch (e) { motivos.push(`${id}: ${e.message}`); return false; }
+  };
+  let escopos = [];
   try {
     const d = await g(graph, 'GET', 'debug_token', { input_token: accessToken, access_token: `${appId}|${appSecret}` });
-    const alvos = (d.data?.granular_scopes || []).filter(s => /^instagram_/.test(s.scope)).flatMap(s => s.target_ids || []);
-    igUserId = alvos[0] || null;
-  } catch { /* tenta pelas Páginas abaixo */ }
+    escopos = d.data?.granular_scopes || [];
+    console.warn('[instagram] escopos do token:', JSON.stringify(escopos.map(s => ({ escopo: s.scope, alvos: (s.target_ids || []).length }))), 'tipo:', d.data?.type);
+  } catch (e) { console.warn('[instagram] debug_token falhou:', e.message); }
+  const doInstagram = escopos.filter(s => /instagram/i.test(s.scope)).flatMap(s => s.target_ids || []);
+  const outros = escopos.filter(s => !/instagram/i.test(s.scope)).flatMap(s => s.target_ids || []);
+  for (const id of [...new Set([...doInstagram, ...outros])]) { if (await tentar(id)) break; }
   if (!igUserId) {
-    const p = await g(graph, 'GET', 'me/accounts', { fields: 'instagram_business_account', access_token: accessToken }).catch(() => ({ data: [] }));
-    igUserId = (p.data || []).map(x => x.instagram_business_account?.id).find(Boolean) || null;
+    // Os alvos podem ser o portfólio empresarial ou a Página: procura a conta do Instagram ligada a eles.
+    for (const id of [...new Set([...outros, ...doInstagram])]) {
+      for (const aresta of ['instagram_business_accounts', 'owned_instagram_accounts', 'instagram_accounts', 'connected_instagram_account']) {
+        try {
+          const r = await g(graph, 'GET', `${id}/${aresta}`, { fields: 'id,username', access_token: accessToken });
+          const achada = (r.data || [r]).map(x => x?.id).find(Boolean);
+          if (achada && !r.error && await tentar(achada)) break;
+        } catch (e) { motivos.push(`${id}/${aresta}: ${e.message}`); }
+      }
+      if (igUserId) break;
+    }
   }
-  if (!igUserId) throw new Error('Instagram: nenhuma conta profissional foi liberada.');
-  const eu = await testarInstagram({ igUserId, accessToken, graph });
+  if (!igUserId) {
+    const p = await g(graph, 'GET', 'me/accounts', { fields: 'instagram_business_account', access_token: accessToken }).catch(e => { motivos.push('me/accounts: ' + e.message); return { data: [] }; });
+    const id = (p.data || []).map(x => x.instagram_business_account?.id).find(Boolean);
+    if (id) await tentar(id);
+  }
+  if (!igUserId) {
+    console.warn('[instagram] nenhuma conta achada. Tentativas:', motivos.slice(0, 8).join(' | '));
+    throw new Error('Instagram: nenhuma conta profissional foi liberada.');
+  }
   return { igUserId: String(igUserId), usuario: '@' + eu.username, tipo: eu.account_type, accessToken, modo: 'unificado' };
 }
 
