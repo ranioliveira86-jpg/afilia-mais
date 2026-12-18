@@ -452,3 +452,5 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 .side .pend a:hover{background:var(--side-hover)}
 .pend-mobile{display:none}
 @media (max-width:900px){.pend-mobile{display:flex}}
+.login .legal{text-align:center;font-size:12px;margin:10px auto 0}
+.login .legal a{color:var(--side-muted)}
