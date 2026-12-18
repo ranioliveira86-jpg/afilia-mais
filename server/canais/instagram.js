@@ -108,9 +108,40 @@ async function concluirLoginUnificado(code, redirectUri) {
     }
   }
   if (!igUserId) {
-    const p = await g(graph, 'GET', 'me/accounts', { fields: 'instagram_business_account', access_token: accessToken }).catch(e => { motivos.push('me/accounts: ' + e.message); return { data: [] }; });
-    const id = (p.data || []).map(x => x.instagram_business_account?.id).find(Boolean);
-    if (id) await tentar(id);
+    // Token de usuário do sistema: os ativos não vêm nos escopos. Procura pelo que o token enxerga.
+    // Pede só campos públicos (nunca o token da Página) e registra o que achou.
+    const sondas = [
+      ['me/accounts', 'id,name,instagram_business_account{id,username}'],
+      ['me/assigned_pages', 'id,name,instagram_business_account{id,username}'],
+      ['me/businesses', 'id,name'],
+      ['me/instagram_accounts', 'id,username'],
+      ['me/owned_instagram_accounts', 'id,username'],
+    ];
+    const negocios = [];
+    for (const [caminho, campos] of sondas) {
+      try {
+        const r = await g(graph, 'GET', caminho, { fields: campos, access_token: accessToken });
+        const itens = r.data || [];
+        console.warn(`[instagram] sonda ${caminho}:`, JSON.stringify(itens.map(x => ({ id: x.id, nome: x.name || x.username, ig: x.instagram_business_account?.id }))).slice(0, 400));
+        if (caminho === 'me/businesses') negocios.push(...itens.map(x => x.id));
+        for (const x of itens) {
+          const id = x.instagram_business_account?.id || (/instagram/.test(caminho) ? x.id : null);
+          if (id && !igUserId) await tentar(id);
+        }
+      } catch (e) { motivos.push(`${caminho}: ${e.message}`); }
+      if (igUserId) break;
+    }
+    for (const id of negocios) {
+      if (igUserId) break;
+      for (const aresta of ['instagram_business_accounts', 'owned_instagram_accounts', 'client_instagram_accounts']) {
+        try {
+          const r = await g(graph, 'GET', `${id}/${aresta}`, { fields: 'id,username', access_token: accessToken });
+          console.warn(`[instagram] sonda ${id}/${aresta}:`, JSON.stringify((r.data || []).map(x => ({ id: x.id, nome: x.username }))).slice(0, 400));
+          for (const x of r.data || []) { if (!igUserId) await tentar(x.id); }
+        } catch (e) { motivos.push(`${id}/${aresta}: ${e.message}`); }
+        if (igUserId) break;
+      }
+    }
   }
   if (!igUserId) {
     console.warn('[instagram] nenhuma conta achada. Tentativas:', motivos.slice(0, 8).join(' | '));
