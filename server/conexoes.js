@@ -32,7 +32,7 @@ export function conexoesPublicas(uid) {
   return {
     shopee: { ok: sh.ok, afiliadoId: sh.dados.afiliadoId || null, desde: sh.dados.desde || null },
     telegram: { ok: tg.ok, bot: tg.dados.bot || null, chat: tg.dados.chat || null, chatNome: tg.dados.chatNome || null },
-    instagram: { ok: ig.ok, usuario: ig.dados.usuario || null, igUserId: ig.dados.igUserId || null, login: ig.dados.graph ? true : false, loginDisponivel: instagramLoginConfigured() },
+    instagram: { ok: ig.ok, usuario: ig.dados.usuario || null, igUserId: ig.dados.igUserId || null, login: Boolean(ig.dados.graph || ig.dados.modo), loginDisponivel: instagramLoginConfigured() },
     whatsapp: { ok: wa.status === 'conectado', ...wa },
   };
 }

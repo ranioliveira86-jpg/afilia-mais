@@ -24,6 +24,14 @@ export const config = {
     appId: env.INSTAGRAM_APP_ID || '',
     appSecret: env.INSTAGRAM_APP_SECRET || '',
   },
+  // Login unificado (Login do Facebook para Empresas): a pessoa pode entrar com o Instagram.
+  // ID e chave do app (aba Básico) e ID da configuração de login criada no painel da Meta.
+  meta: {
+    appId: env.META_APP_ID || '',
+    appSecret: env.META_APP_SECRET || '',
+    loginConfigId: env.META_LOGIN_CONFIG_ID || '',
+  },
 };
-export const instagramLoginConfigured = () => Boolean(config.instagram.appId && config.instagram.appSecret);
+export const loginUnificadoConfigured = () => Boolean(config.meta.appId && config.meta.appSecret && config.meta.loginConfigId);
+export const instagramLoginConfigured = () => loginUnificadoConfigured() || Boolean(config.instagram.appId && config.instagram.appSecret);
 export const shopeeConfigured = () => Boolean(config.shopee.appId && config.shopee.secret);

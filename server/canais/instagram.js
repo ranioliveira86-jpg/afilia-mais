@@ -3,7 +3,7 @@
 // A imagem precisa estar em URL pública (as fotos da Shopee já estão).
 // Duas formas de conectar: "Entrar com Instagram" (graph.instagram.com, sem Página do Facebook)
 // ou ID + token colados (graph.facebook.com). Cada conexão guarda qual servidor usar em "graph".
-import { config } from '../config.js';
+import { config, loginUnificadoConfigured } from '../config.js';
 import { lerConexao, salvarConexao } from '../conexoes.js';
 
 async function g(base, metodo, caminho, params) {
@@ -25,6 +25,16 @@ export async function testarInstagram({ igUserId, accessToken, graph }) {
 export const ESCOPOS_LOGIN = ['instagram_business_basic', 'instagram_business_content_publish'];
 
 export function urlLoginInstagram(redirectUri, state) {
+  if (loginUnificadoConfigured()) {
+    const f = new URL('https://www.facebook.com/dialog/oauth');
+    f.searchParams.set('client_id', config.meta.appId);
+    f.searchParams.set('config_id', config.meta.loginConfigId);
+    f.searchParams.set('redirect_uri', redirectUri);
+    f.searchParams.set('response_type', 'code');
+    f.searchParams.set('override_default_response_type', 'true');
+    f.searchParams.set('state', state);
+    return f.toString();
+  }
   const u = new URL('https://www.instagram.com/oauth/authorize');
   u.searchParams.set('client_id', config.instagram.appId);
   u.searchParams.set('redirect_uri', redirectUri);
@@ -36,6 +46,7 @@ export function urlLoginInstagram(redirectUri, state) {
 
 // Troca o código do retorno por um token de longa duração (60 dias) e lê o perfil.
 export async function concluirLoginInstagram(code, redirectUri) {
+  if (loginUnificadoConfigured()) return concluirLoginUnificado(code, redirectUri);
   const limpo = String(code || '').replace(/#_$/, '');
   const r = await fetch('https://api.instagram.com/oauth/access_token', {
     method: 'POST',
@@ -56,6 +67,29 @@ export async function concluirLoginInstagram(code, redirectUri) {
     igUserId: String(eu.user_id || eu.id), usuario: '@' + eu.username, tipo: eu.account_type, accessToken, graph,
     expira: Date.now() + Number(longo.expires_in || 5184000) * 1000,
   };
+}
+
+// Login unificado: troca o código por um token na Graph API do Facebook e descobre qual conta
+// do Instagram a pessoa liberou. O token do modelo da Meta não expira.
+async function concluirLoginUnificado(code, redirectUri) {
+  const { appId, appSecret } = config.meta;
+  const graph = config.instagram.graph;
+  const t = await g(graph, 'GET', 'oauth/access_token', { client_id: appId, client_secret: appSecret, redirect_uri: redirectUri, code: String(code || '') });
+  const accessToken = t.access_token;
+  if (!accessToken) throw new Error('Instagram: a Meta não devolveu o token.');
+  let igUserId = null;
+  try {
+    const d = await g(graph, 'GET', 'debug_token', { input_token: accessToken, access_token: `${appId}|${appSecret}` });
+    const alvos = (d.data?.granular_scopes || []).filter(s => /^instagram_/.test(s.scope)).flatMap(s => s.target_ids || []);
+    igUserId = alvos[0] || null;
+  } catch { /* tenta pelas Páginas abaixo */ }
+  if (!igUserId) {
+    const p = await g(graph, 'GET', 'me/accounts', { fields: 'instagram_business_account', access_token: accessToken }).catch(() => ({ data: [] }));
+    igUserId = (p.data || []).map(x => x.instagram_business_account?.id).find(Boolean) || null;
+  }
+  if (!igUserId) throw new Error('Instagram: nenhuma conta profissional foi liberada.');
+  const eu = await testarInstagram({ igUserId, accessToken, graph });
+  return { igUserId: String(igUserId), usuario: '@' + eu.username, tipo: eu.account_type, accessToken, modo: 'unificado' };
 }
 
 // O token dura 60 dias. Antes de disparar, renova se faltar menos de 15 dias.
