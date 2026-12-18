@@ -133,7 +133,7 @@ function telaLogin() {
     <div class="err" id="lerr" hidden></div>
     <button class="btn primary" type="submit">Entrar →</button>
     <small class="muted">Esqueceu a senha? Fale com a administradora da sua conta.</small>
-  </form><p class="slogan">Menos tempo garimpando, mais tempo vendendo.</p></div></div>`;
+  </form><p class="slogan">Menos tempo garimpando, mais tempo vendendo.</p><p class="legal"><a href="/privacidade">Privacidade</a> · <a href="/termos">Termos</a> · <a href="/exclusao-de-dados">Exclusão de dados</a></p></div></div>`;
   $('#flogin').onsubmit = async e => {
     e.preventDefault(); const f = new FormData(e.target);
     try { await POST('/api/login', { email: f.get('email'), senha: f.get('senha') }); await iniciar(); }

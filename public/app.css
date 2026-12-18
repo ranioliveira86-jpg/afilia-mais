@@ -444,3 +444,5 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 .avancado{margin-top:4px}
 .avancado summary{cursor:pointer;font-size:12.5px;padding:6px 0}
 .avancado[open] summary{margin-bottom:8px}
+.login .legal{text-align:center;font-size:12px;margin:10px auto 0}
+.login .legal a{color:var(--side-muted)}
