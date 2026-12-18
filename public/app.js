@@ -94,7 +94,15 @@ function mockup(canal, o, tpl) {
 /* ---------- Casca ---------- */
 const ROTAS = [['painel', 'Painel'], ['emalta', 'Em alta'], ['lotes', 'Lotes'], ['agenda', 'Agenda'], ['historico', 'Histórico'], ['modelos', 'Mensagens'], ['conexoes', 'Conexões']];
 const BROTAS = [['painel', 'Painel'], ['emalta', 'Em alta'], ['lotes', 'Lotes'], ['agenda', 'Agenda'], ['mais', 'Mais']];
-const rota = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'painel'; };
+const rota = () => { const h = location.hash.slice(1).split('?')[0]; return VIEWS[h] ? h : 'painel'; };
+// Volta do "Entrar com Instagram": mostra o resultado e limpa o endereço.
+const AVISOS_IG = { ok: ['Instagram conectado'], cancelado: ['Login do Instagram cancelado', 1], expirou: ['O login demorou demais. Tente de novo.', 1], erro: ['Não deu para conectar o Instagram. Confira se a conta é profissional e tente de novo.', 1], 'sem-app': ['O login do Instagram ainda não foi configurado no servidor.', 1] };
+function avisoRetornoIg() {
+  const m = /[?&]ig=([\w-]+)/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + '#' + rota());
+  const a = AVISOS_IG[m[1]]; if (a) setTimeout(() => toast(a[0], a[1]), 300);
+}
 const head = (t, p, extra = '') => `<div class="head"><div><div class="mobile-brand" style="margin-bottom:10px"><img src="/marca/icone-64.png" alt=""><b style="font-family:var(--f-display);font-weight:800;background:linear-gradient(90deg,#FF009C,#B45CFF);-webkit-background-clip:text;background-clip:text;color:transparent">Chô Turbo IA</b>${S.eu?.demo ? '<span class="badge-demo">demonstração</span>' : ''}</div><h1>${t}</h1>${p ? `<p>${p}</p>` : ''}</div>${extra}</div>`;
 
 function shell() {
@@ -313,11 +321,15 @@ function vConexoes() {
       <div class="row"><button class="btn ${c.telegram.ok ? '' : 'primary'}" type="submit">${c.telegram.ok ? 'Salvar e testar' : 'Conectar Telegram'}</button>${c.telegram.ok ? '<button class="btn sm ghost danger" type="button" data-off="telegram">Desconectar</button>' : ''}</div></form>
     </div>
     <div class="card conn"><div class="conn-h"><div class="logo" style="background:var(--ig)">I</div><div style="flex:1"><h2>Instagram</h2>${c.instagram.ok ? `<span class="ok-t">● ${esc(c.instagram.usuario)}</span>` : estado(false)}</div></div>
-      <p class="muted">Conta profissional ligada a uma Página do Facebook. Publica o carrossel no feed e os stories pela API oficial da Meta (até 100 publicações por dia).</p>
+      <p class="muted">Publica o carrossel no feed e os stories pela API oficial do Instagram (até 100 publicações por dia). Precisa ser conta profissional: Comercial ou Criador de conteúdo.</p>
+      ${c.instagram.login ? `<div class="row"><a class="btn ${c.instagram.ok ? '' : 'primary'}" href="/api/instagram/entrar">${c.instagram.ok ? 'Trocar conta do Instagram' : 'Entrar com Instagram'}</a>${c.instagram.ok ? '<button class="btn sm ghost danger" type="button" data-off="instagram">Desconectar</button>' : ''}</div>
+      <small class="muted">Você faz login na tela oficial do Instagram e autoriza. Sua senha fica só com o Instagram.</small>
+      <details class="avancado"><summary class="muted">Avançado: conectar com ID e token</summary>` : ''}
       <form class="form" id="fig" style="gap:10px"><label class="field"><span>ID da conta do Instagram</span><input class="input" name="igUserId" inputmode="numeric" value="${esc(c.instagram.igUserId || '')}" placeholder="17841400000000000"></label>
       <label class="field"><span>Token de acesso (longa duração)</span><input class="input" name="accessToken" type="password" autocomplete="off" placeholder="${c.instagram.ok ? 'Guardado com segurança. Cole outro para trocar.' : 'EAAG...'}"></label>
-      <small class="muted">A agência gera esses dados no painel de desenvolvedores da Meta. Em breve vira um botão "Entrar com Facebook".</small>
-      <div class="row"><button class="btn ${c.instagram.ok ? '' : 'primary'}" type="submit">${c.instagram.ok ? 'Salvar e testar' : 'Conectar Instagram'}</button>${c.instagram.ok ? '<button class="btn sm ghost danger" type="button" data-off="instagram">Desconectar</button>' : ''}</div></form>
+      <small class="muted">Conta ligada a uma Página do Facebook. A agência gera esses dados no painel de desenvolvedores da Meta.</small>
+      <div class="row"><button class="btn ${c.instagram.ok || c.instagram.login ? '' : 'primary'}" type="submit">${c.instagram.ok ? 'Salvar e testar' : 'Conectar Instagram'}</button>${c.instagram.ok && !c.instagram.login ? '<button class="btn sm ghost danger" type="button" data-off="instagram">Desconectar</button>' : ''}</div></form>
+      ${c.instagram.login ? '</details>' : ''}
     </div></div>`;
 }
 let waPoll;
@@ -421,7 +433,8 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-pick]')) { e.preventDefault(); e.target.click(); } if (e.key === 'Escape' && $('#ov')) $('#layer').innerHTML = ''; });
 document.addEventListener('change', async e => { if (e.target.id === 'contasel') { try { await POST('/api/conta', { id: +e.target.value }); await iniciar(); } catch (er) { falha(er); } } });
-window.addEventListener('hashchange', () => S.eu && renderView());
+window.addEventListener('hashchange', () => { avisoRetornoIg(); if (S.eu) renderView(); });
+avisoRetornoIg();
 
 async function iniciar() {
   try { S.eu = await GET('/api/eu'); } catch { return telaLogin(); }

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { config, shopeeConfigured } from './config.js';
+import { config, shopeeConfigured, instagramLoginConfigurado } from './config.js';
 import { db, J, agora } from './db.js';
 import { hashSenha, conferirSenha, gerarToken } from './seguranca.js';
 import { buscarProdutos, extrairAfiliado, imagemDemo, linkAfiliado, produtosDemo } from './shopee.js';
@@ -9,7 +9,8 @@ import { conexoesPublicas, lerConexao, salvarConexao, removerConexao } from './c
 import { MODELOS_PADRAO, modelosDe } from './modelos.js';
 import { executarLote, iniciarAgenda, loteParaJson } from './disparos.js';
 import { testarBot, infoChat } from './canais/telegram.js';
-import { testarInstagram } from './canais/instagram.js';
+import { testarInstagram, urlEntrar, trocarCodigo, renovarToken } from './canais/instagram.js';
+import crypto from 'node:crypto';
 import { conectarWhatsApp, desconectarWhatsApp, gruposWhatsApp, statusWhatsApp, reabrirSessoes } from './canais/whatsapp.js';
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -263,6 +264,51 @@ app.post('/api/conexoes/instagram', auth, rota(async (req, res) => {
   salvarConexao(req.uid, 'instagram', { igUserId, usuario: '@' + info.username, tipo: info.account_type }, { accessToken });
   res.json({ ok: true });
 }));
+
+/* ---------- Entrar com Instagram ----------
+   O cliente toca no botão, faz login na tela oficial do Instagram e volta para cá.
+   O "state" liga a volta à conta certa e impede que outra pessoa conecte uma conta no lugar dela. */
+const entradasIg = new Map(); // state -> { uid, expira }
+const urlRetornoIg = req => (config.publicUrl || `${req.protocol}://${req.get('host')}`) + '/api/instagram/retorno';
+
+app.get('/api/instagram/entrar', auth, (req, res) => {
+  if (!instagramLoginConfigurado()) return res.redirect('/#conexoes?ig=sem-app');
+  const agoraMs = Date.now();
+  for (const [k, v] of entradasIg) if (v.expira < agoraMs) entradasIg.delete(k);
+  const state = crypto.randomBytes(24).toString('hex');
+  entradasIg.set(state, { uid: req.uid, expira: agoraMs + 15 * 60000 });
+  res.redirect(urlEntrar(state, urlRetornoIg(req)));
+});
+
+app.get('/api/instagram/retorno', async (req, res) => {
+  const entrada = entradasIg.get(String(req.query.state || ''));
+  entradasIg.delete(String(req.query.state || ''));
+  if (!entrada || entrada.expira < Date.now()) return res.redirect('/#conexoes?ig=expirou');
+  if (req.query.error || !req.query.code) return res.redirect('/#conexoes?ig=cancelado');
+  try {
+    const c = await trocarCodigo(req.query.code, urlRetornoIg(req));
+    salvarConexao(entrada.uid, 'instagram', { igUserId: c.igUserId, usuario: c.usuario, tipo: c.tipo, via: 'instagram', expira: c.expira }, { accessToken: c.accessToken });
+    res.redirect('/#conexoes?ig=ok');
+  } catch (e) {
+    console.error('Entrar com Instagram:', e.message);
+    res.redirect('/#conexoes?ig=erro');
+  }
+});
+
+// Renova sozinho o acesso de quem entrou com Instagram quando faltam menos de 15 dias.
+async function renovarInstagrams() {
+  const linhas = db.prepare("SELECT usuario_id FROM conexoes WHERE tipo = 'instagram' AND ok = 1").all();
+  for (const { usuario_id: uid } of linhas) {
+    const ig = lerConexao(uid, 'instagram');
+    if (ig.dados.via !== 'instagram' || !ig.segredo.accessToken) continue;
+    if ((ig.dados.expira || 0) - Date.now() > 15 * 864e5) continue;
+    try {
+      const n = await renovarToken(ig.segredo.accessToken);
+      salvarConexao(uid, 'instagram', { ...ig.dados, expira: n.expira }, { accessToken: n.accessToken });
+    } catch (e) { console.error('Renovar Instagram do usuário', uid + ':', e.message); }
+  }
+}
+if (!config.demo) { setTimeout(renovarInstagrams, 60000); setInterval(renovarInstagrams, 12 * 3600000); }
 
 app.post('/api/conexoes/whatsapp', auth, rota(async (req, res) => {
   const uid = req.uid;

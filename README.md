@@ -44,6 +44,7 @@ Para usar de verdade, copie `.env.example` para `.env`, preencha e rode `npm sta
 | `APP_SECRET` | Chave que cifra os tokens dos clientes. Gere uma vez e não troque. |
 | `ADMIN_EMAIL` e `ADMIN_PASSWORD` | Cria a conta da administradora no primeiro acesso. Troque a senha depois em Minha conta. |
 | `SHOPEE_APP_ID` e `SHOPEE_SECRET` | Chave da Open API de afiliados da agência, só para buscar produtos. |
+| `INSTAGRAM_APP_ID` e `INSTAGRAM_APP_SECRET` | Botão "Entrar com Instagram". Vêm do app da agência na Meta (produto Instagram, API com login do Instagram). URL de retorno a cadastrar na Meta: `https://SEU-DOMINIO/api/instagram/retorno`. O acesso de cada cliente vale 60 dias e o servidor renova sozinho. |
 | `DATA_DIR` | Pasta do banco e das sessões do WhatsApp. Precisa ser um disco que não se apaga. |
 | `TZ` | Fuso dos horários. Padrão `America/Sao_Paulo`. |
 | `DEMO` | `1` liga o modo demonstração. |

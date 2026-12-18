@@ -48,7 +48,7 @@ export async function executarLote(uid, loteId, chave, origem = 'agenda') {
   const ig = lerConexao(uid, 'instagram');
   const tpl = modelosDe(uid);
   const d = lote.destinos || {};
-  const igCred = { igUserId: ig.dados.igUserId, accessToken: ig.segredo.accessToken };
+  const igCred = { igUserId: ig.dados.igUserId, accessToken: ig.segredo.accessToken, via: ig.dados.via };
   const tgCred = { token: tg.segredo.token, chatId: tg.dados.chat };
   const waOk = statusWhatsApp(uid).status === 'conectado';
   let falhas = 0;

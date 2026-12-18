@@ -440,3 +440,7 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 .bad-t{color:var(--bad);font-weight:600}
 .loading{padding:40px;text-align:center;color:var(--muted)}
 .selbar .in b{color:var(--roxo-text)}
+
+.avancado{margin-top:4px}
+.avancado summary{cursor:pointer;font-size:12.5px;padding:6px 0}
+.avancado[open] summary{margin-bottom:8px}

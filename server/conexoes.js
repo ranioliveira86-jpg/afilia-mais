@@ -3,6 +3,7 @@
 import { db, J, agora } from './db.js';
 import { cifrar, decifrar } from './seguranca.js';
 import { statusWhatsApp } from './canais/whatsapp.js';
+import { instagramLoginConfigurado } from './config.js';
 
 export function lerConexao(uid, tipo) {
   const r = db.prepare('SELECT * FROM conexoes WHERE usuario_id = ? AND tipo = ?').get(uid, tipo);
@@ -31,7 +32,7 @@ export function conexoesPublicas(uid) {
   return {
     shopee: { ok: sh.ok, afiliadoId: sh.dados.afiliadoId || null, desde: sh.dados.desde || null },
     telegram: { ok: tg.ok, bot: tg.dados.bot || null, chat: tg.dados.chat || null, chatNome: tg.dados.chatNome || null },
-    instagram: { ok: ig.ok, usuario: ig.dados.usuario || null, igUserId: ig.dados.igUserId || null },
+    instagram: { ok: ig.ok, usuario: ig.dados.usuario || null, igUserId: ig.dados.igUserId || null, via: ig.dados.via || 'manual', login: instagramLoginConfigurado() },
     whatsapp: { ok: wa.status === 'conectado', ...wa },
   };
 }
