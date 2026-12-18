@@ -282,7 +282,15 @@ app.get('/api/instagram/retorno', auth, async (req, res) => {
   const est = estadosIG.get(String(req.query.state || ''));
   estadosIG.delete(String(req.query.state || ''));
   if (!est || est.ate < agora() || est.uid !== req.uid) return volta('invalido');
-  if (req.query.error || !req.query.code) return volta('cancelado');
+  if (req.query.error || !req.query.code) {
+    // Só campos de diagnóstico, nunca o código nem o token.
+    const q = req.query;
+    console.warn('[instagram] retorno sem código:', JSON.stringify({
+      error: q.error, error_reason: q.error_reason, error_code: q.error_code,
+      error_description: q.error_description, error_message: q.error_message, chaves: Object.keys(q),
+    }));
+    return volta('cancelado');
+  }
   try {
     const { accessToken, ...dados } = await concluirLoginInstagram(req.query.code, retornoIG(req));
     salvarConexao(req.uid, 'instagram', dados, { accessToken });
