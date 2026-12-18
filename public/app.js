@@ -97,6 +97,19 @@ const BROTAS = [['painel', 'Painel'], ['emalta', 'Em alta'], ['lotes', 'Lotes'],
 const rota = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'painel'; };
 const head = (t, p, extra = '') => `<div class="head"><div><div class="mobile-brand" style="margin-bottom:10px"><img src="/marca/icone-64.png" alt=""><b style="font-family:var(--f-display);font-weight:800;background:linear-gradient(90deg,#FF009C,#B45CFF);-webkit-background-clip:text;background-clip:text;color:transparent">Chô Turbo IA</b>${S.eu?.demo ? '<span class="badge-demo">demonstração</span>' : ''}</div><h1>${t}</h1>${p ? `<p>${p}</p>` : ''}</div>${extra}</div>`;
 
+// "Conexões pendentes": lembrete fixo (menu lateral e, no celular, topo do Painel) até cada canal ficar pronto.
+function pendentes(cls = '') {
+  const c = S.conn; if (!c) return '';
+  const itens = [
+    [!c.shopee.ok, 'Conectar Shopee', '#conexoes'],
+    [!c.whatsapp.ok, 'Conectar WhatsApp', '#conexoes'],
+    [!c.instagram.ok, 'Conectar Instagram', c.instagram.loginDisponivel ? '/api/instagram/entrar' : '#conexoes'],
+    [!c.telegram.ok, 'Conectar Telegram', '#conexoes'],
+  ].filter(i => i[0]);
+  if (!itens.length) return '';
+  return `<div class="pend ${cls}"><div class="pend-t">Conexões pendentes</div>${itens.map(i => `<a href="${i[2]}"><span class="dot"></span>${i[1]}</a>`).join('')}</div>`;
+}
+
 function shell() {
   const eu = S.eu, admin = eu.usuario.papel === 'admin';
   const rotas = admin ? [...ROTAS, ['clientes', 'Clientes']] : ROTAS;
@@ -105,6 +118,7 @@ function shell() {
     <a class="brand-logo" href="#painel"><img src="/marca/icone-192.png" alt=""><div><b>Chô Turbo IA</b><small>Seu assistente de afiliado</small></div></a>
     ${admin && eu.contas.length > 1 ? `<label class="field" style="padding:0 6px"><span class="label" style="color:var(--side-muted)">Conta em uso</span><select class="input" id="contasel">${eu.contas.map(c => `<option value="${c.id}" ${c.id === eu.conta.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>` : ''}
     <nav class="nav" id="nav">${rotas.map(([k, l]) => `<a href="#${k}" data-r="${k}">${ic(k)}${l}</a>`).join('')}</nav>
+    <div id="pend"></div>
     <div class="side-foot">
       ${eu.demo ? '<div class="proto-note" style="background:var(--side-hover);border-color:#333;color:var(--side-muted)"><b style="color:var(--accent)">Modo demonstração.</b> Produtos de exemplo e envios simulados até você configurar as chaves.</div>' : ''}
       <div class="who"><b>${esc(eu.conta.nome)}</b>${esc(eu.usuario.email)}</div>
@@ -371,7 +385,8 @@ let ultima;
 function renderView() {
   const r = rota();
   $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || (a.dataset.r === 'mais' && ['historico', 'modelos', 'conexoes', 'clientes', 'conta'].includes(r) && a.closest('#bnav'))));
-  $('#view').innerHTML = `<div class="view" style="display:flex;flex-direction:column;gap:20px">${VIEWS[r]()}</div>`;
+  $('#view').innerHTML = `<div class="view" style="display:flex;flex-direction:column;gap:20px">${r === 'painel' ? pendentes('pend-mobile') : ''}${VIEWS[r]()}</div>`;
+  if ($('#pend')) $('#pend').innerHTML = pendentes();
   if (r !== ultima) window.scrollTo(0, 0);
   if (r === 'emalta') {
     $('#tsort').value = S.ordem; $('#tsort').onchange = e => { S.ordem = e.target.value; carregarProdutos(); };
