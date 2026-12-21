@@ -456,3 +456,9 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 .login .legal a{color:var(--side-muted)}
 .login .mascote{display:block;width:132px;height:132px;margin:0 auto 16px;border-radius:50%;background:#fff;box-shadow:0 0 0 6px rgba(152,31,255,.25),0 12px 40px rgba(255,0,156,.3)}
 @media (max-height:700px){.login .mascote{width:96px;height:96px;margin-bottom:10px}}
+
+/* WhatsApp por código (celular) */
+.pcode{display:grid;gap:4px;justify-items:center;padding:16px;border:1px dashed var(--accent);border-radius:var(--r-sm);background:var(--accent-soft)}
+.pcode small{color:var(--accent-text);font-weight:600}
+.pcode b{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:clamp(26px,9vw,36px);letter-spacing:.14em;color:var(--accent);user-select:all}
+.wa-num{display:grid;gap:10px;max-width:420px}

@@ -1,4 +1,6 @@
-// WhatsApp por QR code (WhatsApp Web, biblioteca Baileys), um número por cliente.
+// WhatsApp por QR code ou por código de 8 caracteres (WhatsApp Web, biblioteca Baileys), um número por cliente.
+// O código serve para quem está no celular e não consegue ler o próprio QR code: a pessoa digita o número,
+// recebe o código e coloca em Aparelhos conectados > Conectar com número de telefone.
 // Recomendado usar um chip dedicado: é uma conexão não oficial e o WhatsApp pode bloquear números que abusam.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,45 +13,99 @@ const makeWASocket = baileys.default || baileys.makeWASocket || baileys;
 const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = baileys;
 
 const logger = pino({ level: 'silent' });
-const sessoes = new Map(); // uid -> { sock, status, qr, numero, erro }
+const sessoes = new Map(); // uid -> { sock, status, qr, codigo, numeroPedido, numero, erro, cancelado }
 const pasta = uid => path.join(config.dataDir, 'whatsapp', String(uid));
+const ESPERANDO = ['aguardando_qr', 'aguardando_codigo'];
+
+// Aceita "27 99999-9999", "(27) 99999 9999", "5527999999999" ou "+1 202 555 0100".
+// Sem o + e com 10 ou 11 dígitos, entende que é número do Brasil (DDD + número) e põe o 55.
+export function normalizarNumero(texto) {
+  const bruto = String(texto || '');
+  let n = bruto.replace(/\D/g, '').replace(/^0+/, '');
+  if (!/^\s*\+/.test(bruto) && (n.length === 10 || n.length === 11)) n = '55' + n;
+  if (n.length < 11 || n.length > 15) throw new Error('Digite o número do WhatsApp com DDD, por exemplo 27 99999 9999.');
+  return n;
+}
+
+const formatarCodigo = c => (c && c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c || null);
 
 export function statusWhatsApp(uid) {
   const s = sessoes.get(uid);
   if (!s) return { status: fs.existsSync(pasta(uid)) ? 'reconectando' : 'desconectado' };
-  return { status: s.status, qr: s.status === 'aguardando_qr' ? s.qr : null, numero: s.numero || null, erro: s.erro || null };
+  return {
+    status: s.status,
+    qr: s.status === 'aguardando_qr' ? s.qr : null,
+    codigo: s.status === 'aguardando_codigo' ? formatarCodigo(s.codigo) : null,
+    numeroPedido: s.status === 'aguardando_codigo' ? s.numeroPedido : null,
+    numero: s.numero || null,
+    erro: s.erro || null,
+  };
 }
 
-export async function conectarWhatsApp(uid, { aoConectar } = {}) {
+export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
+  const pedido = numero ? normalizarNumero(numero) : null; // com número: conecta por código; sem: por QR
   const atual = sessoes.get(uid);
-  if (atual && ['conectado', 'aguardando_qr', 'abrindo'].includes(atual.status)) return statusWhatsApp(uid);
+  if (atual?.status === 'conectado') return statusWhatsApp(uid);
+  if (atual && (ESPERANDO.includes(atual.status) || atual.status === 'abrindo')) {
+    // Só recomeça se ainda estiver esperando o pareamento (nenhum aparelho ligado ainda).
+    if (!pedido || !ESPERANDO.includes(atual.status)) return statusWhatsApp(uid);
+    atual.cancelado = true;
+    try { atual.sock?.end(undefined); } catch { /* já fechou */ }
+    sessoes.delete(uid);
+    fs.rmSync(pasta(uid), { recursive: true, force: true });
+  }
   fs.mkdirSync(pasta(uid), { recursive: true });
   const { state, saveCreds } = await useMultiFileAuthState(pasta(uid));
   let version;
   try { ({ version } = await fetchLatestBaileysVersion()); } catch { /* usa a versão padrão */ }
-  const s = { status: 'abrindo', qr: null, numero: null, erro: null, sock: null };
+  const s = { status: 'abrindo', qr: null, codigo: null, numeroPedido: null, numero: null, erro: null, sock: null, cancelado: false };
   sessoes.set(uid, s);
   const sock = makeWASocket({ auth: state, logger, version, printQRInTerminal: false, browser: ['Chô Turbo IA', 'Chrome', '1.0'], markOnlineOnConnect: false });
   s.sock = sock;
+  let pediuCodigo = false;
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async u => {
+    if (s.cancelado) return;
     if (u.qr) {
-      s.status = 'aguardando_qr';
-      s.qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 440 });
+      if (pedido) {
+        // O primeiro "qr" avisa que a conexão com o WhatsApp está pronta: é a hora de pedir o código.
+        if (!pediuCodigo) {
+          pediuCodigo = true;
+          try {
+            s.codigo = await sock.requestPairingCode(pedido);
+            s.numeroPedido = pedido;
+            s.status = 'aguardando_codigo';
+          } catch (e) {
+            console.error('[whatsapp] código de pareamento falhou:', uid, e.message);
+            s.cancelado = true;
+            s.status = 'desconectado';
+            s.erro = 'Não consegui gerar o código. Confira o número e tente de novo em instantes.';
+            try { sock.end(undefined); } catch { /* já fechou */ }
+            fs.rmSync(pasta(uid), { recursive: true, force: true });
+          }
+        }
+      } else {
+        s.status = 'aguardando_qr';
+        s.qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 440 });
+      }
     }
     if (u.connection === 'open') {
       s.status = 'conectado';
       s.qr = null;
+      s.codigo = null;
       s.numero = (sock.user?.id || '').split(':')[0].split('@')[0];
       aoConectar?.(s.numero);
     }
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;
-      sessoes.delete(uid);
+      if (sessoes.get(uid) === s) sessoes.delete(uid);
       if (code === DisconnectReason.loggedOut) {
         fs.rmSync(pasta(uid), { recursive: true, force: true });
       } else if (s.status === 'conectado' || code === DisconnectReason.restartRequired) {
         setTimeout(() => conectarWhatsApp(uid, { aoConectar }).catch(() => {}), 3000);
+      } else if (ESPERANDO.includes(s.status)) {
+        // O QR ou o código venceu sem ninguém parear: limpa para a tela voltar a oferecer a conexão.
+        fs.rmSync(pasta(uid), { recursive: true, force: true });
       }
     }
   });
@@ -65,7 +121,7 @@ export async function desconectarWhatsApp(uid) {
 
 function sockPronto(uid) {
   const s = sessoes.get(uid);
-  if (!s || s.status !== 'conectado') throw new Error('WhatsApp desconectado. Leia o QR code de novo em Conexões.');
+  if (!s || s.status !== 'conectado') throw new Error('WhatsApp desconectado. Conecte de novo em Conexões.');
   return s.sock;
 }
 
