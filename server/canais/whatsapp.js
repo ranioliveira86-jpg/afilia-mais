@@ -6,11 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import QRCode from 'qrcode';
 import pino from 'pino';
-import baileys from '@whiskeysockets/baileys';
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
 import { config } from '../config.js';
 
-const makeWASocket = baileys.default || baileys.makeWASocket || baileys;
-const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = baileys;
 
 const logger = pino({ level: 'silent' });
 // No modo código o Baileys fala mais (avisos e erros do pareamento aparecem nos logs da Railway).
