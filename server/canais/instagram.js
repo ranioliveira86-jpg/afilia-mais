@@ -18,7 +18,13 @@ async function g(base, metodo, caminho, params) {
 }
 
 export async function testarInstagram({ igUserId, accessToken, graph }) {
-  return g(graph, 'GET', igUserId, { fields: 'username,account_type', access_token: accessToken });
+  try {
+    return await g(graph, 'GET', igUserId, { fields: 'username,account_type', access_token: accessToken });
+  } catch (e) {
+    // Na conta ligada a uma Página (graph.facebook.com) o campo account_type não existe: pede só o usuário.
+    if (!/account_type|inexistente|nonexist/i.test(e.message)) throw e;
+    return g(graph, 'GET', igUserId, { fields: 'username', access_token: accessToken });
+  }
 }
 
 /* ---------- Entrar com Instagram ---------- */
@@ -147,7 +153,7 @@ async function concluirLoginUnificado(code, redirectUri) {
     console.warn('[instagram] nenhuma conta achada. Tentativas:', motivos.slice(0, 8).join(' | '));
     throw new Error('Instagram: nenhuma conta profissional foi liberada.');
   }
-  return { igUserId: String(igUserId), usuario: '@' + eu.username, tipo: eu.account_type, accessToken, modo: 'unificado' };
+  return { igUserId: String(igUserId), usuario: '@' + eu.username, tipo: eu.account_type || 'BUSINESS', accessToken, modo: 'unificado' };
 }
 
 // O token dura 60 dias. Antes de disparar, renova se faltar menos de 15 dias.
