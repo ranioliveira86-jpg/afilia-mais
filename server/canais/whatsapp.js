@@ -60,7 +60,7 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
   try { ({ version } = await fetchLatestBaileysVersion()); } catch { /* usa a versão padrão */ }
   const s = { status: 'abrindo', qr: null, codigo: null, numeroPedido: null, numero: null, erro: null, sock: null, cancelado: false };
   sessoes.set(uid, s);
-  const sock = makeWASocket({ auth: state, logger, version, printQRInTerminal: false, browser: ['Chô Turbo IA', 'Chrome', '1.0'], markOnlineOnConnect: false });
+  const sock = makeWASocket({ auth: state, logger, version, printQRInTerminal: false, browser: [pedido ? 'Cho Turbo IA' : 'Chô Turbo IA', 'Chrome', pedido ? '22.04.4' : '1.0'], markOnlineOnConnect: false });
   s.sock = sock;
   let pediuCodigo = false;
   sock.ev.on('creds.update', saveCreds);
@@ -73,6 +73,7 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
           pediuCodigo = true;
           try {
             s.codigo = await sock.requestPairingCode(pedido);
+            console.log('[whatsapp] código de pareamento gerado para', uid, 'número', pedido);
             s.numeroPedido = pedido;
             s.status = 'aguardando_codigo';
           } catch (e) {
@@ -98,6 +99,7 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
     }
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;
+      console.log('[whatsapp] conexão fechada', uid, 'status', s.status, 'código', code, u.lastDisconnect?.error?.message || '');
       if (sessoes.get(uid) === s) sessoes.delete(uid);
       if (code === DisconnectReason.loggedOut) {
         fs.rmSync(pasta(uid), { recursive: true, force: true });
