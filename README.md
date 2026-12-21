@@ -10,7 +10,7 @@ Site e app web para agendar e disparar ofertas de afiliado da Shopee em grupos d
 - **Agenda**: a cada 20 segundos o servidor confere os lotes e dispara no horário (até 15 minutos de tolerância se o servidor reiniciar). Também dá para disparar na hora.
 - **Conexões por cliente**
   - Shopee: o cliente cola um link de afiliado dele e o sistema lê o ID de afiliado. Sem senha, sem App ID.
-  - WhatsApp: QR code na tela, lista os grupos do número e envia foto com legenda.
+  - WhatsApp: código de 8 caracteres (celular) ou QR code (computador), lista os grupos do número e envia foto com legenda.
   - Telegram: bot do próprio cliente (token do @BotFather) enviando foto, texto e botão "Comprar na Shopee".
   - Instagram: API oficial da Meta. Feed como carrossel com os produtos do lote e um story por produto.
 - **Mensagens**: modelo de texto por canal com variáveis e prévia.

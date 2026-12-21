@@ -303,7 +303,8 @@ app.get('/api/instagram/retorno', auth, async (req, res) => {
 
 app.post('/api/conexoes/whatsapp', auth, rota(async (req, res) => {
   const uid = req.uid;
-  res.json(await conectarWhatsApp(uid, { aoConectar: numero => salvarConexao(uid, 'whatsapp', { numero }) }));
+  // Com "numero" no corpo conecta por código (celular); sem ele, por QR code (computador).
+  res.json(await conectarWhatsApp(uid, { numero: req.body?.numero, aoConectar: n => salvarConexao(uid, 'whatsapp', { numero: n }) }));
 }));
 app.get('/api/conexoes/whatsapp', auth, rota(async (req, res) => {
   const st = statusWhatsApp(req.uid);
