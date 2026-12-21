@@ -117,6 +117,8 @@ async function concluirLoginUnificado(code, redirectUri) {
     // Token de usuário do sistema: os ativos não vêm nos escopos. Procura pelo que o token enxerga.
     // Pede só campos públicos (nunca o token da Página) e registra o que achou.
     const sondas = [
+      // Caminho oficial do login unificado: contas do Instagram liberadas ao token (precisa só de instagram_basic).
+      ['me/assigned_instagram_accounts', 'id,username'],
       ['me/accounts', 'id,name,instagram_business_account{id,username}'],
       ['me/assigned_pages', 'id,name,instagram_business_account{id,username}'],
       ['me/businesses', 'id,name'],
