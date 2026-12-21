@@ -13,6 +13,8 @@ const makeWASocket = baileys.default || baileys.makeWASocket || baileys;
 const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = baileys;
 
 const logger = pino({ level: 'silent' });
+// No modo código o Baileys fala mais (avisos e erros do pareamento aparecem nos logs da Railway).
+const loggerCodigo = pino({ level: 'info' });
 const sessoes = new Map(); // uid -> { sock, status, qr, codigo, numeroPedido, numero, erro, cancelado }
 const pasta = uid => path.join(config.dataDir, 'whatsapp', String(uid));
 const ESPERANDO = ['aguardando_qr', 'aguardando_codigo'];
@@ -60,9 +62,11 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
   try { ({ version } = await fetchLatestBaileysVersion()); } catch { /* usa a versão padrão */ }
   const s = { status: 'abrindo', qr: null, codigo: null, numeroPedido: null, numero: null, erro: null, sock: null, cancelado: false };
   sessoes.set(uid, s);
-  const sock = makeWASocket({ auth: state, logger, version, printQRInTerminal: false, browser: [pedido ? 'Cho Turbo IA' : 'Chô Turbo IA', 'Chrome', pedido ? '22.04.4' : '1.0'], markOnlineOnConnect: false });
+  const sock = makeWASocket({ auth: state, logger: pedido ? loggerCodigo : logger, version, printQRInTerminal: false, browser: [pedido ? 'Cho Turbo IA' : 'Chô Turbo IA', 'Chrome', pedido ? '22.04.4' : '1.0'], markOnlineOnConnect: false });
   s.sock = sock;
   let pediuCodigo = false;
+  // O celular respondeu ao código digitado: se esta linha não aparece nos logs, o WhatsApp recusou antes de falar com o servidor.
+  sock.ws.on('CB:notification,type:link_code_companion_reg', () => console.log('[whatsapp] celular respondeu ao código', uid));
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async u => {
     if (s.cancelado) return;
