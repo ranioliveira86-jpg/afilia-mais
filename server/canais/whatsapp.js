@@ -65,6 +65,13 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
   let pediuCodigo = false;
   // O celular respondeu ao código digitado: se esta linha não aparece nos logs, o WhatsApp recusou antes de falar com o servidor.
   sock.ws.on('CB:notification,type:link_code_companion_reg', () => console.log('[whatsapp] celular respondeu ao código', uid));
+  if (pedido) {
+    // Diagnóstico do pareamento: resumo (sem conteúdo) de tudo que o WhatsApp devolve, para achar onde o código é recusado.
+    const resumo = n => JSON.stringify({ tag: n?.tag, attrs: n?.attrs, filhos: Array.isArray(n?.content) ? n.content.map(c => ({ tag: c.tag, attrs: c.attrs })) : undefined });
+    for (const ev of ['CB:iq', 'CB:notification', 'CB:ib', 'CB:stream:error', 'CB:failure', 'CB:xmlstreamend']) {
+      sock.ws.on(ev, n => { if (!s.cancelado) console.log('[whatsapp-diag]', ev, resumo(n).slice(0, 600)); });
+    }
+  }
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async u => {
     if (s.cancelado) return;
