@@ -454,3 +454,5 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 @media (max-width:900px){.pend-mobile{display:flex}}
 .login .legal{text-align:center;font-size:12px;margin:10px auto 0}
 .login .legal a{color:var(--side-muted)}
+.login .mascote{display:block;width:132px;height:132px;margin:0 auto 16px;border-radius:50%;background:#fff;box-shadow:0 0 0 6px rgba(152,31,255,.25),0 12px 40px rgba(255,0,156,.3)}
+@media (max-height:700px){.login .mascote{width:96px;height:96px;margin-bottom:10px}}

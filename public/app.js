@@ -131,7 +131,7 @@ function shell() {
 }
 
 function telaLogin() {
-  $('#root').innerHTML = `<div class="login"><div><form class="card" id="flogin">
+  $('#root').innerHTML = `<div class="login"><div><img class="mascote" src="/marca/mascote.png" alt="Mascote do Chô Turbo IA"><form class="card" id="flogin">
     <div class="brand-logo"><img src="/marca/icone-192.png" alt=""><div><b>Chô Turbo IA</b><small>Seu assistente de afiliado Shopee</small></div></div>
     <h2 style="margin-top:6px">Entrar</h2>
     <label class="field"><span>E-mail</span><input class="input" name="email" type="email" autocomplete="username" required></label>
