@@ -65,6 +65,11 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
   let pediuCodigo = false;
   // O celular respondeu ao código digitado: se esta linha não aparece nos logs, o WhatsApp recusou antes de falar com o servidor.
   sock.ws.on('CB:notification,type:link_code_companion_reg', () => console.log('[whatsapp] celular respondeu ao código', uid));
+  let erroPedido = null; // erro devolvido pelo WhatsApp ao pedido de código (o Baileys não espera essa resposta)
+  if (pedido) sock.ws.on('CB:iq,type:error', n => {
+    const e = Array.isArray(n?.content) ? n.content.find(c => c.tag === 'error') : null;
+    if (e && !erroPedido) erroPedido = { code: String(e.attrs?.code || ''), text: e.attrs?.text || '' };
+  });
   if (pedido) {
     // Diagnóstico do pareamento: resumo (sem conteúdo) de tudo que o WhatsApp devolve, para achar onde o código é recusado.
     const resumo = n => JSON.stringify({ tag: n?.tag, attrs: n?.attrs, filhos: Array.isArray(n?.content) ? n.content.map(c => ({ tag: c.tag, attrs: c.attrs })) : undefined });
@@ -82,6 +87,8 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
           pediuCodigo = true;
           try {
             s.codigo = await sock.requestPairingCode(pedido);
+            await new Promise(r => setTimeout(r, 2500)); // dá tempo de o WhatsApp responder ao pedido
+            if (erroPedido) throw new Error(`WhatsApp recusou o pedido: ${erroPedido.code} ${erroPedido.text}`);
             console.log('[whatsapp] código de pareamento gerado para', uid, 'número', pedido);
             s.numeroPedido = pedido;
             s.status = 'aguardando_codigo';
@@ -89,7 +96,9 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
             console.error('[whatsapp] código de pareamento falhou:', uid, e.message);
             s.cancelado = true;
             s.status = 'desconectado';
-            s.erro = 'Não consegui gerar o código. Confira o número e tente de novo em instantes.';
+            s.erro = erroPedido?.code === '429'
+              ? 'O WhatsApp limitou os pedidos de código para este número por um tempo. Não gere mais códigos agora: espere pelo menos 1 hora e tente uma vez só. Enquanto isso, dá para conectar lendo o QR code em outro aparelho.'
+              : 'Não consegui gerar o código. Confira o número e tente de novo em instantes.';
             try { sock.end(undefined); } catch { /* já fechou */ }
             fs.rmSync(pasta(uid), { recursive: true, force: true });
           }
