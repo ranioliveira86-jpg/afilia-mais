@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import QRCode from 'qrcode';
 import pino from 'pino';
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
+import { randomBytes } from 'node:crypto';
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, derivePairingCodeKey, aesEncryptCTR, bytesToCrockford, jidEncode, S_WHATSAPP_NET } from '@whiskeysockets/baileys';
 import { config } from '../config.js';
 
 
@@ -40,6 +41,43 @@ export function statusWhatsApp(uid) {
     numero: s.numero || null,
     erro: s.erro || null,
   };
+}
+
+// Pedido de código de pareamento (companion_hello). O do Baileys 6.x manda o nome do aparelho personalizado em
+// companion_platform_display e não espera a resposta; o WhatsApp recusa isso com 400 bad-request (só aceita
+// "Chrome (Ubuntu / Mac OS / Windows)"). Aqui o campo vai no formato aceito e a resposta é aguardada,
+// então um pedido recusado vira erro em vez de um código que nunca conecta. O nome do aparelho continua sendo o da marca.
+async function pedirCodigoPareamento(sock, creds, numero) {
+  const codigo = bytesToCrockford(randomBytes(5));
+  const anterior = { me: creds.me, pairingCode: creds.pairingCode };
+  const me = { id: jidEncode(numero, 's.whatsapp.net'), name: '~' };
+  creds.pairingCode = codigo;
+  creds.me = me;
+  sock.ev.emit('creds.update', creds);
+  try {
+    const sal = randomBytes(32), iv = randomBytes(16);
+    const chave = await derivePairingCodeKey(codigo, sal);
+    const embrulhada = Buffer.concat([sal, iv, aesEncryptCTR(creds.pairingEphemeralKeyPair.public, chave, iv)]);
+    await sock.query({
+      tag: 'iq',
+      attrs: { to: S_WHATSAPP_NET, type: 'set', id: sock.generateMessageTag(), xmlns: 'md' },
+      content: [{
+        tag: 'link_code_companion_reg',
+        attrs: { jid: me.id, stage: 'companion_hello', should_show_push_notification: 'true' },
+        content: [
+          { tag: 'link_code_pairing_wrapped_companion_ephemeral_pub', attrs: {}, content: embrulhada },
+          { tag: 'companion_server_auth_key_pub', attrs: {}, content: creds.noiseKey.public },
+          { tag: 'companion_platform_id', attrs: {}, content: '1' },
+          { tag: 'companion_platform_display', attrs: {}, content: 'Chrome (Ubuntu)' },
+          { tag: 'link_code_pairing_nonce', attrs: {}, content: Buffer.alloc(1) },
+        ],
+      }],
+    });
+  } catch (e) {
+    if (creds.pairingCode === codigo && creds.me === me) { creds.pairingCode = anterior.pairingCode; creds.me = anterior.me; sock.ev.emit('creds.update', creds); }
+    throw e;
+  }
+  return codigo;
 }
 
 export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
@@ -86,8 +124,7 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
         if (!pediuCodigo) {
           pediuCodigo = true;
           try {
-            s.codigo = await sock.requestPairingCode(pedido);
-            await new Promise(r => setTimeout(r, 2500)); // dá tempo de o WhatsApp responder ao pedido
+            s.codigo = await pedirCodigoPareamento(sock, state.creds, pedido);
             if (erroPedido) throw new Error(`WhatsApp recusou o pedido: ${erroPedido.code} ${erroPedido.text}`);
             console.log('[whatsapp] código de pareamento gerado para', uid, 'número', pedido);
             s.numeroPedido = pedido;
@@ -96,7 +133,8 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
             console.error('[whatsapp] código de pareamento falhou:', uid, e.message);
             s.cancelado = true;
             s.status = 'desconectado';
-            s.erro = erroPedido?.code === '429'
+            const cod429 = erroPedido?.code === '429' || /429|rate-overlimit/.test(e.message || '');
+            s.erro = cod429
               ? 'O WhatsApp limitou os pedidos de código para este número por um tempo. Não gere mais códigos agora: espere pelo menos 1 hora e tente uma vez só. Enquanto isso, dá para conectar lendo o QR code em outro aparelho.'
               : 'Não consegui gerar o código. Confira o número e tente de novo em instantes.';
             try { sock.end(undefined); } catch { /* já fechou */ }
