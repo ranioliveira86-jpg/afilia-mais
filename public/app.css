@@ -462,3 +462,11 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 .pcode small{color:var(--accent-text);font-weight:600}
 .pcode b{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:clamp(26px,9vw,36px);letter-spacing:.14em;color:var(--accent);user-select:all}
 .wa-num{display:grid;gap:10px;max-width:420px}
+
+/* Busca de grupos no lote */
+.gbusca{position:relative;display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.gbusca svg{position:absolute;left:11px;width:16px;height:16px;color:var(--muted);pointer-events:none}
+.gbusca .input{padding-left:34px}
+.gbusca .muted{font-size:12px;white-space:nowrap}
+.checks label[hidden]{display:none}
+.checks{max-height:340px;overflow-y:auto}

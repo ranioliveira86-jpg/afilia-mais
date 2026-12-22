@@ -38,6 +38,7 @@ const ICON = {
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   play: '<path d="M6 4l14 8-14 8z"/>',
   up: '<path d="m18 15-6-6-6 6"/>',
+  lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 };
 const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 const CH = { instagram: 'Instagram', whatsapp: 'WhatsApp', telegram: 'Telegram' };
@@ -234,6 +235,8 @@ async function abrirLote(id, novos = []) {
   try { const wa = await GET('/api/conexoes/whatsapp'); grupos = wa.grupos || []; } catch { /* sem grupos */ }
   for (const g of ed.destinos.grupos || []) if (!grupos.some(x => x.id === g.id)) grupos.push(g);
   const c = S.conn;
+  let buscaG = '';
+  const semAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const draw = () => {
     $('#layer').innerHTML = `<div class="ov" id="ov"><div class="modal" role="dialog" aria-modal="true" aria-label="Lote"><div class="modal-h"><h2>${id ? 'Editar lote' : 'Novo lote'}</h2><button class="btn ghost sm" id="mx" aria-label="Fechar">${ic('x')}</button></div>
     <div class="ed">
@@ -241,8 +244,11 @@ async function abrirLote(id, novos = []) {
       <div class="field"><span>Dias</span><div class="daychips">${DIAS.map((d, i) => `<button type="button" class="${ed.dias.includes(i) ? 'on' : ''}" data-dia="${i}">${d}</button>`).join('')}</div></div>
       <div class="grid2"><label class="field"><span>Horário do primeiro envio</span><input class="input" type="time" id="lh" value="${esc(ed.hora)}"></label>
       <label class="field"><span>Intervalo entre produtos (minutos)</span><input class="input" type="number" min="0" max="120" id="li" value="${ed.intervalo}"></label></div>
-      <div class="field"><span>Destinos</span><div class="checks">
-        ${grupos.length ? grupos.map(g => `<label><input type="checkbox" data-g="${esc(g.id)}" data-gn="${esc(g.nome)}" ${(ed.destinos.grupos || []).some(x => x.id === g.id) ? 'checked' : ''}>${chPill('whatsapp')} ${esc(g.nome)} ${g.membros ? `<span class="muted">${g.membros} membros</span>` : ''}</label>`).join('') : `<div class="warn">${c.whatsapp.ok ? 'Nenhum grupo encontrado nesse número.' : '<b>WhatsApp não conectado.</b> Conecte em Conexões para escolher os grupos.'}</div>`}
+      <div class="field"><span>Destinos</span>
+        ${grupos.length > 6 ? `<div class="gbusca">${ic('lupa')}<input class="input" id="gq" type="search" inputmode="search" autocomplete="off" placeholder="Buscar grupo pelo nome" value="${esc(buscaG)}"><span class="muted" id="gcont"></span></div>` : ''}
+        <div class="checks">
+        ${grupos.length ? grupos.map(g => `<label data-gl="${esc(semAcento(g.nome))}"><input type="checkbox" data-g="${esc(g.id)}" data-gn="${esc(g.nome)}" ${(ed.destinos.grupos || []).some(x => x.id === g.id) ? 'checked' : ''}>${chPill('whatsapp')} ${esc(g.nome)} ${g.membros ? `<span class="muted">${g.membros} membros</span>` : ''}</label>`).join('') : `<div class="warn">${c.whatsapp.ok ? 'Nenhum grupo encontrado nesse número.' : '<b>WhatsApp não conectado.</b> Conecte em Conexões para escolher os grupos.'}</div>`}
+        <div class="muted" id="gnada" hidden>Nenhum grupo com esse nome.</div>
         <label><input type="checkbox" id="dtg" ${ed.destinos.telegram ? 'checked' : ''}>${chPill('telegram')} ${esc(c.telegram.chatNome || 'Canal do Telegram')} ${c.telegram.ok ? '' : '<span class="muted">(não conectado)</span>'}</label>
         <label><input type="checkbox" id="dfeed" ${ed.destinos.igFeed ? 'checked' : ''}>${chPill('instagram')} Feed, um carrossel com os produtos do lote ${c.instagram.ok ? '' : '<span class="muted">(não conectado)</span>'}</label>
         <label><input type="checkbox" id="dstory" ${ed.destinos.igStory ? 'checked' : ''}>${chPill('instagram')} Stories, um por produto ${c.instagram.ok ? '' : '<span class="muted">(não conectado)</span>'}</label>
@@ -253,6 +259,17 @@ async function abrirLote(id, novos = []) {
     </div></div></div>`;
     const ler = () => { ed.nome = $('#ln').value; ed.hora = $('#lh').value; ed.intervalo = +$('#li').value; $$('[data-cup]').forEach(x => { ed.itens[+x.dataset.cup].cupom = x.value.trim(); });
       ed.destinos = { grupos: $$('[data-g]').filter(x => x.checked).map(x => ({ id: x.dataset.g, nome: x.dataset.gn })), telegram: $('#dtg').checked, igFeed: $('#dfeed').checked, igStory: $('#dstory').checked }; };
+    // Busca de grupos: esconde os que não combinam, mas mantém à vista os já marcados.
+    const filtrar = () => {
+      const q = semAcento(buscaG).trim(); let vis = 0;
+      $$('[data-gl]').forEach(l => { const ok = !q || l.dataset.gl.includes(q) || l.querySelector('[data-g]').checked; l.hidden = !ok; if (ok) vis++; });
+      const n = $$('[data-g]').filter(x => x.checked).length;
+      const cont = $('#gcont'); if (cont) cont.textContent = n ? `${n} marcado${n > 1 ? 's' : ''}` : '';
+      const nada = $('#gnada'); if (nada) nada.hidden = !q || vis > 0;
+    };
+    const gq = $('#gq'); if (gq) gq.oninput = () => { buscaG = gq.value; filtrar(); };
+    $$('[data-g]').forEach(x => x.addEventListener('change', filtrar));
+    filtrar();
     const close = () => { $('#layer').innerHTML = ''; };
     $('#mx').onclick = close; $('#mc').onclick = close; $('#ov').onclick = e => { if (e.target.id === 'ov') close(); };
     $$('[data-dia]').forEach(b => b.onclick = () => { ler(); const d = +b.dataset.dia; ed.dias = ed.dias.includes(d) ? ed.dias.filter(x => x !== d) : [...ed.dias, d]; draw(); });
