@@ -35,9 +35,16 @@ async function tentar(uid, chave, lote, canal, destino, produto, conectado, fn) 
   }
 }
 
+// Um lote só tem para onde enviar se tiver grupo, Telegram, feed ou stories marcados.
+export function temDestino(destinos) {
+  const d = J(destinos, {}) || {};
+  return !!((d.grupos || []).length || d.telegram || d.igFeed || d.igStory);
+}
+
 export async function executarLote(uid, loteId, chave, origem = 'agenda') {
   const row = db.prepare('SELECT * FROM lotes WHERE id = ? AND usuario_id = ?').get(loteId, uid);
   if (!row) throw new Error('Lote não encontrado');
+  if (!temDestino(row.destinos)) throw new Error('Este lote ainda não tem destino. Escolha um grupo, o Telegram ou o Instagram no lote antes de disparar.');
   const ins = db.prepare('INSERT OR IGNORE INTO disparos (chave, usuario_id, lote_id, quando, status, origem) VALUES (?, ?, ?, ?, ?, ?)')
     .run(chave, uid, loteId, agora(), 'enviando', origem);
   if (!ins.changes) return false; // já disparado
@@ -87,9 +94,9 @@ const hojeISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, 
 
 function tick() {
   const n = new Date();
-  for (const r of db.prepare('SELECT id, usuario_id, dias, hora, itens FROM lotes WHERE ativo = 1').all()) {
+  for (const r of db.prepare('SELECT id, usuario_id, dias, hora, itens, destinos FROM lotes WHERE ativo = 1').all()) {
     const dias = J(r.dias, []);
-    if (!dias.includes(n.getDay()) || !J(r.itens, []).length) continue;
+    if (!dias.includes(n.getDay()) || !J(r.itens, []).length || !temDestino(r.destinos)) continue;
     const [h, m] = String(r.hora).split(':').map(Number);
     const alvo = new Date(n); alvo.setHours(h, m, 0, 0);
     const diff = n - alvo;
