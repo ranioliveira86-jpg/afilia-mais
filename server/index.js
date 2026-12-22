@@ -7,7 +7,7 @@ import { hashSenha, conferirSenha, gerarToken } from './seguranca.js';
 import { buscarProdutos, extrairAfiliado, imagemDemo, linkAfiliado, produtosDemo } from './shopee.js';
 import { conexoesPublicas, lerConexao, salvarConexao, removerConexao } from './conexoes.js';
 import { MODELOS_PADRAO, modelosDe } from './modelos.js';
-import { executarLote, iniciarAgenda, loteParaJson } from './disparos.js';
+import { executarLote, iniciarAgenda, loteParaJson, temDestino } from './disparos.js';
 import { testarBot, infoChat } from './canais/telegram.js';
 import { testarInstagram, urlLoginInstagram, concluirLoginInstagram } from './canais/instagram.js';
 import { conectarWhatsApp, desconectarWhatsApp, gruposWhatsApp, statusWhatsApp, reabrirSessoes } from './canais/whatsapp.js';
@@ -203,9 +203,10 @@ app.delete('/api/lotes/:id', auth, (req, res) => {
 });
 app.post('/api/lotes/:id/disparar', auth, rota((req, res) => {
   const id = Number(req.params.id);
-  const l = db.prepare('SELECT itens FROM lotes WHERE id = ? AND usuario_id = ?').get(id, req.uid);
+  const l = db.prepare('SELECT itens, destinos FROM lotes WHERE id = ? AND usuario_id = ?').get(id, req.uid);
   if (!l) throw new Error('Lote não encontrado');
   if (!J(l.itens, []).length) throw new Error('O lote está sem produtos.');
+  if (!temDestino(l.destinos)) throw new Error('Este lote ainda não tem destino. Escolha um grupo, o Telegram ou o Instagram no lote antes de disparar.');
   const chave = `manual:${id}:${agora()}`;
   executarLote(req.uid, id, chave, 'manual').catch(e => console.error('Disparo manual', e.message));
   res.json({ ok: true, chave });
