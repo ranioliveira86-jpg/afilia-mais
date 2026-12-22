@@ -192,6 +192,11 @@ export async function gruposWhatsApp(uid) {
 
 export async function enviarWhatsApp(uid, grupoId, texto, produto) {
   const sock = sockPronto(uid);
+  // O WhatsApp aceita o envio para um grupo do qual o número não faz parte e a mensagem some: confere antes.
+  if (String(grupoId).endsWith('@g.us')) {
+    const grupos = await sock.groupFetchAllParticipating();
+    if (!grupos[grupoId]) throw new Error('O número conectado não está nesse grupo. Escolha outro grupo no lote ou entre no grupo com este número.');
+  }
   if (produto.img && /^https?:\/\//.test(produto.img)) {
     await sock.sendMessage(grupoId, { image: { url: produto.img }, caption: texto });
   } else {
