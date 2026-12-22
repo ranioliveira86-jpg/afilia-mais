@@ -38,6 +38,7 @@ const ICON = {
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   play: '<path d="M6 4l14 8-14 8z"/>',
   up: '<path d="m18 15-6-6-6 6"/>',
+  lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 };
 const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 const CH = { instagram: 'Instagram', whatsapp: 'WhatsApp', telegram: 'Telegram' };
@@ -231,9 +232,11 @@ async function abrirLote(id, novos = []) {
   const ed = base ? JSON.parse(JSON.stringify(base)) : { nome: '', dias: [1, 2, 3, 4, 5], hora: '09:00', intervalo: 3, destinos: { grupos: [], telegram: false, igFeed: false, igStory: false }, itens: [], ativo: true };
   for (const p of novos) if (!ed.itens.some(i => i.itemId === p.itemId)) ed.itens.push(p);
   let grupos = [];
-  try { const wa = await GET('/api/conexoes/whatsapp'); grupos = wa.grupos || []; } catch { /* sem grupos */ }
+  try { const wa = await GET('/api/conexoes/whatsapp'); grupos = (wa.grupos || []).filter(g => g.ativo); } catch { /* sem grupos */ }
   for (const g of ed.destinos.grupos || []) if (!grupos.some(x => x.id === g.id)) grupos.push(g);
   const c = S.conn;
+  let buscaG = '';
+  const semAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const draw = () => {
     $('#layer').innerHTML = `<div class="ov" id="ov"><div class="modal" role="dialog" aria-modal="true" aria-label="Lote"><div class="modal-h"><h2>${id ? 'Editar lote' : 'Novo lote'}</h2><button class="btn ghost sm" id="mx" aria-label="Fechar">${ic('x')}</button></div>
     <div class="ed">
@@ -241,8 +244,11 @@ async function abrirLote(id, novos = []) {
       <div class="field"><span>Dias</span><div class="daychips">${DIAS.map((d, i) => `<button type="button" class="${ed.dias.includes(i) ? 'on' : ''}" data-dia="${i}">${d}</button>`).join('')}</div></div>
       <div class="grid2"><label class="field"><span>Horário do primeiro envio</span><input class="input" type="time" id="lh" value="${esc(ed.hora)}"></label>
       <label class="field"><span>Intervalo entre produtos (minutos)</span><input class="input" type="number" min="0" max="120" id="li" value="${ed.intervalo}"></label></div>
-      <div class="field"><span>Destinos</span><div class="checks">
-        ${grupos.length ? grupos.map(g => `<label><input type="checkbox" data-g="${esc(g.id)}" data-gn="${esc(g.nome)}" ${(ed.destinos.grupos || []).some(x => x.id === g.id) ? 'checked' : ''}>${chPill('whatsapp')} ${esc(g.nome)} ${g.membros ? `<span class="muted">${g.membros} membros</span>` : ''}</label>`).join('') : `<div class="warn">${c.whatsapp.ok ? 'Nenhum grupo encontrado nesse número.' : '<b>WhatsApp não conectado.</b> Conecte em Conexões para escolher os grupos.'}</div>`}
+      <div class="field"><span>Destinos</span>
+        ${grupos.length > 6 ? `<div class="gbusca">${ic('lupa')}<input class="input" id="gq" type="search" inputmode="search" autocomplete="off" placeholder="Buscar grupo pelo nome" value="${esc(buscaG)}"><span class="muted" id="gcont"></span></div>` : ''}
+        <div class="checks">
+        ${grupos.length ? grupos.map(g => `<label data-gl="${esc(semAcento(g.nome))}"><input type="checkbox" data-g="${esc(g.id)}" data-gn="${esc(g.nome)}" ${(ed.destinos.grupos || []).some(x => x.id === g.id) ? 'checked' : ''}>${chPill('whatsapp')} ${esc(g.nome)} ${g.membros ? `<span class="muted">${g.membros} membros</span>` : ''}</label>`).join('') : `<div class="warn">${c.whatsapp.ok ? 'Nenhum grupo ativo. Em <a href="#conexoes">Conexões</a>, ative os grupos que vão receber as ofertas.' : '<b>WhatsApp não conectado.</b> Conecte em Conexões para escolher os grupos.'}</div>`}
+        <div class="muted" id="gnada" hidden>Nenhum grupo com esse nome.</div>
         <label><input type="checkbox" id="dtg" ${ed.destinos.telegram ? 'checked' : ''}>${chPill('telegram')} ${esc(c.telegram.chatNome || 'Canal do Telegram')} ${c.telegram.ok ? '' : '<span class="muted">(não conectado)</span>'}</label>
         <label><input type="checkbox" id="dfeed" ${ed.destinos.igFeed ? 'checked' : ''}>${chPill('instagram')} Feed, um carrossel com os produtos do lote ${c.instagram.ok ? '' : '<span class="muted">(não conectado)</span>'}</label>
         <label><input type="checkbox" id="dstory" ${ed.destinos.igStory ? 'checked' : ''}>${chPill('instagram')} Stories, um por produto ${c.instagram.ok ? '' : '<span class="muted">(não conectado)</span>'}</label>
@@ -253,6 +259,17 @@ async function abrirLote(id, novos = []) {
     </div></div></div>`;
     const ler = () => { ed.nome = $('#ln').value; ed.hora = $('#lh').value; ed.intervalo = +$('#li').value; $$('[data-cup]').forEach(x => { ed.itens[+x.dataset.cup].cupom = x.value.trim(); });
       ed.destinos = { grupos: $$('[data-g]').filter(x => x.checked).map(x => ({ id: x.dataset.g, nome: x.dataset.gn })), telegram: $('#dtg').checked, igFeed: $('#dfeed').checked, igStory: $('#dstory').checked }; };
+    // Busca de grupos: esconde os que não combinam, mas mantém à vista os já marcados.
+    const filtrar = () => {
+      const q = semAcento(buscaG).trim(); let vis = 0;
+      $$('[data-gl]').forEach(l => { const ok = !q || l.dataset.gl.includes(q) || l.querySelector('[data-g]').checked; l.hidden = !ok; if (ok) vis++; });
+      const n = $$('[data-g]').filter(x => x.checked).length;
+      const cont = $('#gcont'); if (cont) cont.textContent = n ? `${n} marcado${n > 1 ? 's' : ''}` : '';
+      const nada = $('#gnada'); if (nada) nada.hidden = !q || vis > 0;
+    };
+    const gq = $('#gq'); if (gq) gq.oninput = () => { buscaG = gq.value; filtrar(); };
+    $$('[data-g]').forEach(x => x.addEventListener('change', filtrar));
+    filtrar();
     const close = () => { $('#layer').innerHTML = ''; };
     $('#mx').onclick = close; $('#mc').onclick = close; $('#ov').onclick = e => { if (e.target.id === 'ov') close(); };
     $$('[data-dia]').forEach(b => b.onclick = () => { ler(); const d = +b.dataset.dia; ed.dias = ed.dias.includes(d) ? ed.dias.filter(x => x !== d) : [...ed.dias, d]; draw(); });
@@ -315,8 +332,8 @@ function vConexoes() {
       ${c.shopee.ok ? `<p>Seus links saem com o ID de afiliado <b class="num">${esc(c.shopee.afiliadoId)}</b>. A comissão das vendas vai para essa conta.</p><div class="row"><button class="btn sm" data-shopee="1">Trocar conta</button><button class="btn sm ghost danger" data-off="shopee">Desconectar</button></div>`
       : `<p class="muted">Não pedimos senha nem App ID. É só colar um link de afiliado seu.</p><ol class="steps"><li>Abra o painel de afiliados da Shopee e gere o link de qualquer produto.</li><li>Copie o link (algo como s.shopee.com.br/abc123).</li><li>Cole aqui embaixo.</li></ol><button class="btn primary" data-shopee="1">Conectar minha Shopee</button>`}
     </div>
-    <div class="card conn"><div class="conn-h"><div class="logo" style="background:var(--wa)">W</div><div style="flex:1"><h2>WhatsApp</h2>${wa.status === 'conectado' ? `<span class="ok-t">● Conectado${wa.numero ? ' · +' + esc(wa.numero) : ''}</span>` : wa.status === 'aguardando_codigo' ? '<span class="muted">Aguardando você digitar o código no WhatsApp</span>' : wa.status === 'aguardando_qr' ? '<span class="muted">Aguardando leitura do QR code</span>' : wa.status === 'abrindo' || wa.status === 'reconectando' ? '<span class="muted">Conectando…</span>' : estado(false)}</div></div>
-      ${wa.status === 'conectado' ? `<div>${(wa.grupos || []).slice(0, 8).map(g => `<div class="grp"><span>${esc(g.nome)}</span><span class="muted">${g.membros} membros</span></div>`).join('') || '<p class="muted">Nenhum grupo neste número.</p>'}</div><div class="row"><button class="btn sm ghost danger" data-off="whatsapp">Desconectar</button></div>`
+    <div class="card conn${wa.status === 'conectado' ? ' wide' : ''}"><div class="conn-h"><div class="logo" style="background:var(--wa)">W</div><div style="flex:1"><h2>WhatsApp</h2>${wa.status === 'conectado' ? `<span class="ok-t">● Conectado${wa.numero ? ' · +' + esc(wa.numero) : ''}</span>` : wa.status === 'aguardando_codigo' ? '<span class="muted">Aguardando você digitar o código no WhatsApp</span>' : wa.status === 'aguardando_qr' ? '<span class="muted">Aguardando leitura do QR code</span>' : wa.status === 'abrindo' || wa.status === 'reconectando' ? '<span class="muted">Conectando…</span>' : estado(false)}</div></div>
+      ${wa.status === 'conectado' ? waGrupos(wa)
       : wa.status === 'aguardando_codigo' && wa.codigo ? `<div class="pcode" aria-live="polite"><small>Seu código</small><b>${esc(wa.codigo)}</b></div><ol class="steps"><li>Abra o WhatsApp do número${wa.numeroPedido ? ' +' + esc(wa.numeroPedido) : ''}.</li><li>Toque em Aparelhos conectados e depois em Conectar aparelho.</li><li>Escolha <b>Conectar com número de telefone</b> e digite o código acima.</li></ol><div class="row"><button class="btn sm" id="wa-copiar">Copiar código</button><button class="btn sm" id="wa-novo">Gerar novo código</button>${(() => { const n = wa.numeroPedido || ''; const alt = n.length === 13 && n.startsWith('55') && n[4] === '9' ? n.slice(0, 4) + n.slice(5) : n.length === 12 && n.startsWith('55') ? n.slice(0, 4) + '9' + n.slice(4) : ''; return alt ? `<button class="btn sm" id="wa-alt" data-alt="${alt}">${alt.length === 12 ? 'Tentar sem o 9' : 'Tentar com o 9'}</button>` : ''; })()}<button class="btn sm ghost danger" data-off="whatsapp">Cancelar</button></div><p class="muted" style="font-size:12px">O código vale por poucos minutos. Gere poucos códigos: se o WhatsApp achar demais, ele bloqueia novos pedidos por algumas horas.</p>`
       : wa.status === 'aguardando_qr' && wa.qr ? `<div class="qr"><img src="${wa.qr}" alt="QR code do WhatsApp"></div><ol class="steps"><li>No celular do chip de ofertas, abra o WhatsApp.</li><li>Toque em Aparelhos conectados e depois em Conectar aparelho.</li><li>Aponte a câmera para este código.</li></ol>`
       : `<p class="muted">Use um chip só para as ofertas. O número precisa estar nos grupos (de preferência como administrador).</p><div class="warn"><b>Atenção:</b> essa conexão usa o WhatsApp Web. Envie em ritmo humano para não correr risco de bloqueio do número.</div><ol class="steps"><li>No WhatsApp do chip, abra Aparelhos conectados, Conectar aparelho e <b>Conectar com número de telefone</b>, até ver os 8 quadradinhos.</li><li>Volte aqui, digite o número e toque em Gerar código.</li><li>Copie o código, volte ao WhatsApp e cole ou digite <b>logo em seguida</b>: ele vale por pouco tempo.</li></ol><form id="fwa" class="wa-num"><label class="field"><span>Número do WhatsApp que vai enviar as ofertas</span><input class="input" id="wa-num" name="numero" type="tel" inputmode="tel" autocomplete="tel" placeholder="27 99999 9999" required></label><button class="btn primary" type="submit" id="wa-cod">Gerar código</button></form><p class="muted" style="font-size:12px">Pelo celular, use o código: não precisa ler QR code. No computador, você também pode ler um QR code.</p><div class="row"><button class="btn sm ghost" id="wa-on">Prefiro ler um QR code</button></div>${wa.erro ? `<div class="warn">${esc(wa.erro)}</div>` : ''}`}
@@ -339,6 +356,62 @@ function vConexoes() {
     </div></div>`;
 }
 let waPoll;
+/* ---------- Grupos do WhatsApp (ativar os que recebem disparos) ---------- */
+const WUI = { aba: 'disp', q: '', sel: new Set() };
+const semAcentoG = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function gruposFiltrados(wa) {
+  const gs = wa.grupos || [], q = semAcentoG(WUI.q).trim();
+  const aba = g => WUI.aba === 'ativos' ? g.ativo : WUI.aba === 'indisp' ? !g.podeEnviar : g.podeEnviar && !g.ativo;
+  return gs.filter(g => aba(g) && (!q || semAcentoG(g.nome).includes(q)));
+}
+function waGrupos(wa) {
+  if (!wa.grupos) return '<p class="muted">Carregando seus grupos…</p><div class="row"><button class="btn sm ghost danger" data-off="whatsapp">Desconectar</button></div>';
+  const gs = wa.grupos;
+  const nAt = gs.filter(g => g.ativo).length, nDisp = gs.filter(g => g.podeEnviar && !g.ativo).length, nInd = gs.filter(g => !g.podeEnviar).length;
+  const aba = (k, t, n) => `<button type="button" class="${WUI.aba === k ? 'on' : ''}" data-waaba="${k}">${t} (${n})</button>`;
+  return `<div class="wag"><div class="wag-top"><div><b class="num">${nAt} de ${gs.length}</b> grupos ativos<div class="muted" style="font-size:12px">Só os ativos aparecem para escolher nos lotes.</div></div><button class="btn sm" id="wa-sync">Sincronizar grupos</button></div>
+    <div class="daychips wag-abas">${aba('ativos', 'Ativos', nAt)}${aba('disp', 'Disponíveis', nDisp)}${aba('indisp', 'Indisponíveis', nInd)}</div>
+    <div class="gbusca">${ic('lupa')}<input class="input" id="wag-q" type="search" inputmode="search" autocomplete="off" placeholder="Buscar grupo pelo nome" value="${esc(WUI.q)}"></div>
+    <div id="wag-lista">${waLista(wa)}</div>
+    <div class="row"><button class="btn sm ghost danger" data-off="whatsapp">Desconectar</button></div></div>`;
+}
+function waLista(wa) {
+  const lista = gruposFiltrados(wa), ids = lista.map(g => g.id), nSel = ids.filter(id => WUI.sel.has(id)).length;
+  const ind = WUI.aba === 'indisp';
+  const acao = ind ? '' : (WUI.aba === 'ativos'
+    ? `<button class="btn sm" id="wag-do" ${nSel ? '' : 'disabled'}>Desativar selecionados</button>`
+    : `<button class="btn sm primary" id="wag-do" ${nSel ? '' : 'disabled'}>Ativar selecionados</button>`);
+  return `<div class="wag-bar"><span class="muted">${nSel} de ${lista.length} selecionado${lista.length === 1 ? '' : 's'}</span><span class="row" style="gap:6px">${ind ? '' : `<button class="btn sm ghost" id="wag-all">${nSel === lista.length && lista.length ? 'Limpar seleção' : 'Selecionar filtrados'}</button>`}${acao}</span></div>
+    <div class="wag-itens">${lista.map(g => `<div class="wag-i"><label class="wag-l">${ind ? '' : `<input type="checkbox" data-wasel="${esc(g.id)}" ${WUI.sel.has(g.id) ? 'checked' : ''}>`}<span class="wag-n">${esc(g.nome)}</span></label>
+      <span class="wag-b">${g.dono ? '<span class="tag">Dono</span>' : g.admin ? '<span class="tag">Admin</span>' : ''}${g.podeEnviar ? '<span class="tag ok">Pronto para envio</span>' : '<span class="tag no">Só administradores enviam</span>'}<span class="muted">${g.membros} membros</span></span>
+      ${g.podeEnviar ? `<button type="button" class="tgl ${g.ativo ? 'on' : ''}" data-watgl="${esc(g.id)}" role="switch" aria-checked="${!!g.ativo}" aria-label="${g.ativo ? 'Desativar' : 'Ativar'} ${esc(g.nome)}"></button>` : ''}</div>`).join('') || `<p class="muted" style="margin:12px 0">${WUI.q ? 'Nenhum grupo com esse nome.' : WUI.aba === 'ativos' ? 'Nenhum grupo ativo ainda. Ative em Disponíveis.' : 'Nenhum grupo aqui.'}</p>`}</div>`;
+}
+async function waAtivar(ids, ativo) {
+  if (!ids.length) return;
+  try {
+    await POST('/api/conexoes/whatsapp/grupos', { ids, ativo });
+    const set = new Set(ids);
+    for (const g of S.wa.grupos) if (set.has(g.id)) g.ativo = ativo;
+    ids.forEach(id => WUI.sel.delete(id));
+    renderView();
+    toast(ativo ? `${ids.length} grupo${ids.length > 1 ? 's' : ''} ativado${ids.length > 1 ? 's' : ''}` : `${ids.length} grupo${ids.length > 1 ? 's' : ''} desativado${ids.length > 1 ? 's' : ''}`);
+  } catch (e) { falha(e); }
+}
+function ligarGruposWA() {
+  const wa = S.wa; if (!wa || wa.status !== 'conectado' || !$('#wag-lista')) return;
+  const repintar = () => { $('#wag-lista').innerHTML = waLista(wa); ligarLista(); };
+  const ligarLista = () => {
+    $$('[data-wasel]').forEach(x => x.onchange = () => { x.checked ? WUI.sel.add(x.dataset.wasel) : WUI.sel.delete(x.dataset.wasel); repintar(); });
+    $$('[data-watgl]').forEach(b => b.onclick = () => waAtivar([b.dataset.watgl], !wa.grupos.find(g => g.id === b.dataset.watgl).ativo));
+    if ($('#wag-all')) $('#wag-all').onclick = () => { const ids = gruposFiltrados(wa).map(g => g.id); const todos = ids.length && ids.every(id => WUI.sel.has(id)); ids.forEach(id => todos ? WUI.sel.delete(id) : WUI.sel.add(id)); repintar(); };
+    if ($('#wag-do')) $('#wag-do').onclick = () => waAtivar(gruposFiltrados(wa).map(g => g.id).filter(id => WUI.sel.has(id)), WUI.aba !== 'ativos');
+  };
+  $$('[data-waaba]').forEach(b => b.onclick = () => { WUI.aba = b.dataset.waaba; WUI.sel.clear(); renderView(); });
+  $('#wag-q').oninput = e => { WUI.q = e.target.value; repintar(); };
+  $('#wa-sync').onclick = async () => { const b = $('#wa-sync'); b.disabled = true; b.textContent = 'Sincronizando…'; try { S.wa = await GET('/api/conexoes/whatsapp'); WUI.sel.clear(); renderView(); toast('Grupos sincronizados'); } catch (e) { falha(e); } };
+  ligarLista();
+}
+
 function acompanharWA() {
   clearTimeout(waPoll);
   if (rota() !== 'conexoes') return;
@@ -401,6 +474,7 @@ function renderView() {
   }
   if (r === 'conexoes') {
     if (ultima !== 'conexoes') acompanharWA();
+    ligarGruposWA();
     if ($('#fwa')) $('#fwa').onsubmit = async e => { e.preventDefault(); const b = $('#wa-cod'); b.disabled = true; b.textContent = 'Gerando…'; try { S.wa = await POST('/api/conexoes/whatsapp', { numero: $('#wa-num').value }); renderView(); acompanharWA(); } catch (er) { falha(er); b.disabled = false; b.textContent = 'Gerar código'; } };
     if ($('#wa-novo')) $('#wa-novo').onclick = async () => { $('#wa-novo').disabled = true; try { S.wa = await POST('/api/conexoes/whatsapp', { numero: S.wa.numeroPedido }); renderView(); acompanharWA(); } catch (er) { falha(er); } };
     if ($('#wa-alt')) $('#wa-alt').onclick = async () => { $('#wa-alt').disabled = true; try { S.wa = await POST('/api/conexoes/whatsapp', { numero: $('#wa-alt').dataset.alt }); renderView(); acompanharWA(); } catch (er) { falha(er); } };

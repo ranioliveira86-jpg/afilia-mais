@@ -184,9 +184,19 @@ function sockPronto(uid) {
 }
 
 export async function gruposWhatsApp(uid) {
-  const g = await sockPronto(uid).groupFetchAllParticipating();
+  const sock = sockPronto(uid);
+  const g = await sock.groupFetchAllParticipating();
+  const soNum = id => String(id || '').split(':')[0].split('@')[0];
+  const meus = [sock.user?.id, sock.user?.lid].filter(Boolean).map(soNum);
+  const sou = id => !!id && meus.includes(soNum(id));
   return Object.values(g)
-    .map(x => ({ id: x.id, nome: x.subject, membros: x.participants?.length || 0, anuncio: !!x.announce }))
+    .map(x => {
+      const eu = (x.participants || []).find(p => [p.id, p.jid, p.lid, p.phoneNumber].some(sou));
+      const dono = [x.owner, x.ownerPn].some(sou);
+      const admin = dono || !!eu?.admin;
+      // Em grupo só de avisos, só administrador consegue enviar.
+      return { id: x.id, nome: x.subject, membros: x.participants?.length || 0, anuncio: !!x.announce, dono, admin, podeEnviar: !x.announce || admin };
+    })
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 

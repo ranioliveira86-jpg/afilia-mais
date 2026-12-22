@@ -305,14 +305,30 @@ app.get('/api/instagram/retorno', auth, async (req, res) => {
 app.post('/api/conexoes/whatsapp', auth, rota(async (req, res) => {
   const uid = req.uid;
   // Com "numero" no corpo conecta por código (celular); sem ele, por QR code (computador).
-  res.json(await conectarWhatsApp(uid, { numero: req.body?.numero, aoConectar: n => salvarConexao(uid, 'whatsapp', { numero: n }) }));
+  res.json(await conectarWhatsApp(uid, { numero: req.body?.numero, aoConectar: n => salvarConexao(uid, 'whatsapp', { ...lerConexao(uid, 'whatsapp').dados, numero: n }) }));
 }));
 app.get('/api/conexoes/whatsapp', auth, rota(async (req, res) => {
   const st = statusWhatsApp(req.uid);
-  if (st.status === 'conectado') st.grupos = await gruposWhatsApp(req.uid).catch(() => []);
-  else if (config.demo) st.grupos = [{ id: 'demo-g1@g.us', nome: 'Achadinhos da Fabi #1', membros: 1024 }, { id: 'demo-g2@g.us', nome: 'Achadinhos da Fabi #2', membros: 876 }, { id: 'demo-g3@g.us', nome: 'Ofertas Casa e Cozinha', membros: 512 }];
+  const ativos = new Set(lerConexao(req.uid, 'whatsapp').dados.gruposAtivos || []);
+  if (st.status === 'conectado') st.grupos = (await gruposWhatsApp(req.uid).catch(() => [])).map(g => ({ ...g, ativo: ativos.has(g.id) && g.podeEnviar }));
+  else if (config.demo) st.grupos = [{ id: 'demo-g1@g.us', nome: 'Achadinhos da Fabi #1', membros: 1024 }, { id: 'demo-g2@g.us', nome: 'Achadinhos da Fabi #2', membros: 876 }, { id: 'demo-g3@g.us', nome: 'Ofertas Casa e Cozinha', membros: 512 }].map(g => ({ ...g, dono: true, admin: true, podeEnviar: true, ativo: ativos.has(g.id) }));
+  st.sincronizadoEm = Date.now();
   res.json(st);
 }));
+// Ativa ou desativa grupos para receber disparos. Só entram grupos em que o número consegue enviar.
+app.post('/api/conexoes/whatsapp/grupos', auth, rota(async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 500) : [];
+  const ativar = !!req.body?.ativo;
+  const demo = config.demo && statusWhatsApp(req.uid).status !== 'conectado';
+  const todos = demo ? ids.map(id => ({ id, podeEnviar: true })) : await gruposWhatsApp(req.uid);
+  const validos = new Set(todos.filter(g => g.podeEnviar).map(g => g.id));
+  const c = lerConexao(req.uid, 'whatsapp');
+  const atuais = new Set((c.dados.gruposAtivos || []).filter(id => demo || todos.some(g => g.id === id)));
+  for (const id of ids) { if (ativar) { if (validos.has(id)) atuais.add(id); } else atuais.delete(id); }
+  salvarConexao(req.uid, 'whatsapp', { ...c.dados, gruposAtivos: [...atuais] });
+  res.json({ ok: true, gruposAtivos: [...atuais] });
+}));
+
 
 app.delete('/api/conexoes/:tipo', auth, rota(async (req, res) => {
   const tipo = req.params.tipo;
