@@ -501,3 +501,9 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 .nicho-op:first-child{border-top:0}
 .nicho-op:hover{background:var(--surface-2)}
 .nicho-op.on{background:var(--roxo-soft);color:var(--roxo-text);font-weight:600}
+
+/* Resultados da Shopee no painel */
+.barras{display:flex;align-items:flex-end;gap:3px;height:150px;padding-top:8px}
+.barra{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px}
+.barra i{display:block;width:100%;max-width:28px;border-radius:4px 4px 0 0;background:linear-gradient(180deg,var(--roxo),#FF009C);min-height:2px}
+.barra span{font-size:10px;color:var(--muted);white-space:nowrap}

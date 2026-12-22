@@ -149,6 +149,64 @@ function telaLogin() {
 }
 
 /* ---------- Painel ---------- */
+/* ---------- Resultados da Shopee no painel ---------- */
+const hojeISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const somaISO = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const brISO = iso => iso.split('-').reverse().slice(0, 2).join('/');
+const PERIODOS = [['ontem', 'Ontem'], ['7', '7 dias'], ['30', '30 dias'], ['90', '90 dias'], ['custom', 'Personalizado']];
+function intervaloRel() {
+  const h = hojeISO(), p = S.relPer || '7';
+  if (p === 'ontem') return [somaISO(h, -1), somaISO(h, -1)];
+  if (p === 'custom') return [S.relDe || somaISO(h, -6), S.relAte || h];
+  return [somaISO(h, -(Number(p) - 1)), h];
+}
+async function carregarRel() {
+  const n = S.relSeq = (S.relSeq || 0) + 1; S.relBusy = true; S.rel = null; S.relErro = null;
+  try { const [de, ate] = intervaloRel(); const r = await GET(`/api/painel/shopee?de=${de}&ate=${ate}`); if (n !== S.relSeq) return; S.rel = r; }
+  catch (e) { if (n !== S.relSeq) return; S.relErro = e.message || 'Não consegui carregar agora.'; }
+  S.relBusy = false;
+  if (rota() === 'painel') { const el = $('#rel'); if (el) { el.innerHTML = relConteudo(); ligarRel(); } }
+}
+function relConteudo() {
+  if (S.relErro) return `<div class="warn">${esc(S.relErro)}</div><div class="row"><button class="btn sm" id="rel-tentar">Tentar de novo</button></div>`;
+  const r = S.rel;
+  if (!r) return '<p class="muted">Carregando seus resultados…</p>';
+  if (!r.conectado) return `<p class="muted" style="margin:0">Ligue a API de afiliados da Shopee para ver comissão, pedidos e os produtos que mais rendem. Os dados são só da sua conta.</p>
+    <ol class="steps"><li>No painel de afiliados da Shopee, abra <b>Open API</b>.</li><li>Copie o <b>App ID</b> e o <b>Secret</b>.</li><li>Cole aqui e toque em Ligar painel.</li></ol>
+    <form class="form" id="frel" style="gap:10px"><div class="grid2"><label class="field"><span>App ID</span><input class="input" name="appId" inputmode="numeric" autocomplete="off" placeholder="Só números" required></label>
+    <label class="field"><span>Secret</span><input class="input" name="secret" type="password" autocomplete="off" placeholder="Cole o Secret" required></label></div>
+    <div class="err" id="relerr" hidden></div><div class="row"><button class="btn primary" type="submit">Ligar painel</button></div></form>`;
+  const maxD = Math.max(0.01, ...r.dias.map(d => d.comissao));
+  const st = r.status, totPed = st.confirmadas + st.pendentes + st.canceladas;
+  const rs = n => 'R$ ' + brl(n);
+  return `<div class="kpis">
+    <div class="kpi"><div class="label">Comissão do período</div><div class="v num">${rs(r.comissao)}</div><div class="d">${brISO(r.de)} a ${brISO(r.ate)} · sem cancelados</div></div>
+    <div class="kpi"><div class="label">Já confirmada</div><div class="v num">${rs(r.comissaoConfirmada)}</div><div class="d">O resto ainda pode mudar</div></div>
+    <div class="kpi"><div class="label">Pedidos</div><div class="v num">${totPed}</div><div class="d">${st.confirmadas} confirm. · ${st.pendentes} pend. · ${st.canceladas} canc.</div></div>
+  </div>
+  <div class="dash"><div class="card"><div class="card-head"><h2>Performance diária</h2></div>
+    ${r.comissao || r.pedidos ? `<div class="barras" role="img" aria-label="Comissão por dia">${r.dias.map(d => `<div class="barra" title="${brISO(d.dia)}: ${rs(d.comissao)}"><i style="height:${Math.max(2, Math.round(d.comissao / maxD * 100))}%"></i><span>${r.dias.length <= 14 ? brISO(d.dia) : ''}</span></div>`).join('')}</div>` : '<p class="muted">Sem vendas no período. Quando houver, o histórico diário aparece aqui.</p>'}</div>
+  <div class="card"><div class="card-head"><h2>Produtos que mais renderam</h2></div>
+    ${r.produtos.length ? `<div class="list">${r.produtos.map((p, i) => `<div class="grp"><span><b class="num">${i + 1}.</b> ${esc(p.nome)}</span><span class="muted">${p.qtd} un. · <b class="num">${rs(p.comissao)}</b></span></div>`).join('')}</div>` : '<p class="muted">Ainda sem vendas no período.</p>'}</div></div>
+  <p class="muted" style="font-size:12px;margin:0">Dias no horário de Brasília. Comissão estimada: pedidos pendentes podem mudar até a Shopee confirmar.${r.propria === false ? ' Usando a chave do servidor.' : ''} <a href="#" id="rel-sair">Desligar painel</a></p>`;
+}
+function relBloco() {
+  const chips = PERIODOS.map(([k, t]) => `<button type="button" class="${(S.relPer || '7') === k ? 'on' : ''}" data-relper="${k}">${t}</button>`).join('');
+  const [de, ate] = intervaloRel();
+  return `<div class="card" id="relcard"><div class="card-head"><h2>Resultados na Shopee</h2><button class="btn sm ghost" id="rel-atualizar">Atualizar</button></div>
+    <div class="daychips" id="relper" style="margin-bottom:10px">${chips}</div>
+    ${(S.relPer === 'custom') ? `<div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap"><input class="input" type="date" id="rel-de" value="${de}" max="${hojeISO()}" style="width:auto"><input class="input" type="date" id="rel-ate" value="${ate}" max="${hojeISO()}" style="width:auto"><button class="btn sm" id="rel-ok">Aplicar</button></div>` : ''}
+    <div id="rel" style="display:flex;flex-direction:column;gap:14px">${relConteudo()}</div></div>`;
+}
+function ligarRel() {
+  $$('[data-relper]').forEach(b => b.onclick = () => { S.relPer = b.dataset.relper; if (S.relPer === 'custom' && !S.relDe) { [S.relDe, S.relAte] = [somaISO(hojeISO(), -6), hojeISO()]; } if (S.relPer !== 'custom') { S.rel = null; S.relErro = null; carregarRel(); } const c = $('#relcard'); if (c) c.outerHTML = relBloco(); ligarRel(); });
+  if ($('#rel-atualizar')) $('#rel-atualizar').onclick = () => { carregarRel(); const el = $('#rel'); if (el) el.innerHTML = relConteudo(); };
+  if ($('#rel-tentar')) $('#rel-tentar').onclick = () => { carregarRel(); $('#rel').innerHTML = relConteudo(); };
+  if ($('#rel-ok')) $('#rel-ok').onclick = () => { S.relDe = $('#rel-de').value; S.relAte = $('#rel-ate').value; if (!S.relDe || !S.relAte || S.relDe > S.relAte) return toast('Confira as datas'); carregarRel(); $('#rel').innerHTML = relConteudo(); };
+  if ($('#rel-sair')) $('#rel-sair').onclick = async e => { e.preventDefault(); try { await DEL('/api/conexoes/shopee/api'); S.rel = null; carregarRel(); $('#rel').innerHTML = relConteudo(); toast('Painel desligado'); } catch (er) { falha(er); } };
+  if ($('#frel')) $('#frel').onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Conferindo…'; try { await POST('/api/conexoes/shopee/api', { appId: f.appId, secret: f.secret }); S.conn = await GET('/api/conexoes'); S.rel = null; carregarRel(); $('#rel').innerHTML = relConteudo(); toast('Painel ligado'); } catch (er) { const el = $('#relerr'); el.hidden = false; el.textContent = er.message; b.disabled = false; b.textContent = 'Ligar painel'; } };
+}
+
 function vPainel() {
   const now = Date.now(), wk = now + 7 * 864e5, past = now - 7 * 864e5;
   const prox = proximos(14, 0);
@@ -164,6 +222,7 @@ function vPainel() {
   return head('Painel', 'Seus lotes de ofertas, os próximos disparos e o que já saiu.', '<a class="btn primary" href="#emalta">' + ic('emalta') + 'Escolher produtos em alta</a>')
     + (!c.shopee.ok ? `<div class="card" style="border-color:var(--accent);background:var(--accent-soft);padding:12px 16px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Conecte sua Shopee</b> para os links saírem com o seu ID de afiliado e a comissão ir para você.</span><a class="btn sm primary" href="#conexoes">Conectar</a></div>` : '')
     + (falhas.length ? `<div class="card" style="border-color:var(--bad);background:var(--bad-soft);padding:12px 16px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b style="color:var(--bad)">${falhas.length} envio${falhas.length > 1 ? 's' : ''} com falha.</b> ${esc(falhas[0].erro)}</span><a class="btn sm" href="#historico">Ver no histórico</a></div>` : '')
+    + relBloco()
     + `<div class="kpis">
       <div class="kpi"><div class="label">Lotes ativos</div><div class="v num">${ativos.length}</div><div class="d">${ativos.reduce((a, l) => a + l.itens.length, 0)} produtos com seu link</div></div>
       <div class="kpi"><div class="label">Disparos agendados</div><div class="v num">${prox.filter(p => p.quando < wk).length}</div><div class="d">Próximos 7 dias</div></div>
@@ -493,6 +552,7 @@ function renderView() {
   $('#view').innerHTML = `<div class="view" style="display:flex;flex-direction:column;gap:20px">${r === 'painel' ? pendentes('pend-mobile') : ''}${VIEWS[r]()}</div>`;
   if ($('#pend')) $('#pend').innerHTML = pendentes();
   if (r !== ultima) window.scrollTo(0, 0);
+  if (r === 'painel') { ligarRel(); if (!S.rel && !S.relErro && !S.relBusy) carregarRel(); }
   if (r === 'emalta') {
     $('#tsort').value = S.ordem; $('#tsort').onchange = e => { S.ordem = e.target.value; carregarProdutos(); };
     $('#fbusca').onsubmit = e => { e.preventDefault(); S.q = $('#tq').value.trim(); carregarProdutos(); };
