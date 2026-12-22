@@ -5,8 +5,8 @@ import { config, shopeeConfigured } from './config.js';
 
 const REDIR = process.env.SHOPEE_REDIR || 'https://s.shopee.com.br/an_redir';
 
-async function graphql(query, variables = {}) {
-  const { appId, secret, endpoint } = config.shopee;
+export async function graphql(query, variables = {}, cred = config.shopee) {
+  const { appId, secret } = cred; const endpoint = config.shopee.endpoint;
   const payload = JSON.stringify({ query, variables });
   const ts = Math.floor(Date.now() / 1000);
   const sig = crypto.createHash('sha256').update(`${appId}${ts}${payload}${secret}`).digest('hex');

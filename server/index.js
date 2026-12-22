@@ -3,8 +3,10 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { config, shopeeConfigured, instagramLoginConfigured } from './config.js';
 import { db, J, agora } from './db.js';
-import { hashSenha, conferirSenha, gerarToken } from './seguranca.js';
+import { hashSenha, conferirSenha, gerarToken, cifrar } from './seguranca.js';
 import { buscarProdutos, extrairAfiliado, imagemDemo, linkAfiliado, produtosDemo } from './shopee.js';
+import { relatorio, limparCache, hojeBR, somarDias } from './relatorio.js';
+import { graphql as graphqlShopee } from './shopee.js';
 import { conexoesPublicas, lerConexao, salvarConexao, removerConexao } from './conexoes.js';
 import { MODELOS_PADRAO, modelosDe } from './modelos.js';
 import { executarLote, iniciarAgenda, loteParaJson, temDestino } from './disparos.js';
@@ -368,4 +370,44 @@ app.use((req, res) => res.sendFile(path.join(raiz, 'public', 'index.html')));
 primeiroAcesso();
 iniciarAgenda();
 reabrirSessoes();
+/* ---------- Painel de resultados da Shopee (API de afiliados da própria conta) ---------- */
+// Credenciais da conta em uso. A conta da administradora também pode usar a chave do servidor.
+function credShopee(req) {
+  const sh = lerConexao(req.uid, 'shopee');
+  if (sh.segredo?.appId && sh.segredo?.secret) return { appId: sh.segredo.appId, secret: sh.segredo.secret, propria: true };
+  if (req.usuario.papel === 'admin' && req.uid === req.usuario.id && shopeeConfigured()) return { appId: config.shopee.appId, secret: config.shopee.secret, propria: false };
+  return null;
+}
+app.post('/api/conexoes/shopee/api', auth, rota(async (req, res) => {
+  const appId = String(req.body?.appId || '').trim(), secret = String(req.body?.secret || '').trim();
+  if (!/^\d{4,}$/.test(appId) || secret.length < 8) throw new Error('Confira o App ID (só números) e o Secret.');
+  const fim = Math.floor(Date.now() / 1000);
+  try { await graphqlShopee(`query { conversionReport(purchaseTimeStart:${fim - 86400},purchaseTimeEnd:${fim},limit:1){ pageInfo { hasNextPage } } }`, {}, { appId, secret }); }
+  catch (e) { throw new Error(/field|type/i.test(e.message) ? 'Não consegui validar agora. Tente de novo em instantes.' : 'A Shopee não aceitou esse App ID e Secret. Confira no painel de afiliados.'); }
+  const c = lerConexao(req.uid, 'shopee');
+  if (!c.ok) throw new Error('Conecte primeiro a sua Shopee com um link de afiliado, depois ligue o painel.');
+  salvarConexao(req.uid, 'shopee', c.dados, { ...(c.segredo || {}), appId, secret });
+  limparCache(String(req.uid));
+  res.json({ ok: true });
+}));
+app.delete('/api/conexoes/shopee/api', auth, rota(async (req, res) => {
+  const c = lerConexao(req.uid, 'shopee');
+  const { appId, secret, ...resto } = c.segredo || {};
+  db.prepare('UPDATE conexoes SET segredo = ? WHERE usuario_id = ? AND tipo = ?').run(cifrar(resto), req.uid, 'shopee');
+  limparCache(String(req.uid));
+  res.json({ ok: true });
+}));
+app.get('/api/painel/shopee', auth, rota(async (req, res) => {
+  const cred = credShopee(req);
+  if (!cred) return res.json({ conectado: false });
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  const hoje = hojeBR();
+  let de = iso.test(req.query.de || '') ? req.query.de : somarDias(hoje, -6);
+  let ate = iso.test(req.query.ate || '') ? req.query.ate : hoje;
+  if (ate > hoje) ate = hoje;
+  if (de > ate) de = ate;
+  if (somarDias(ate, -90) > de) de = somarDias(ate, -90); // no máximo 90 dias por consulta
+  res.json({ conectado: true, propria: cred.propria, ...(await relatorio(String(req.uid), cred, de, ate)) });
+}));
+
 app.listen(config.port, () => console.log(`Chô Turbo IA rodando na porta ${config.port}${config.demo ? ' (modo demonstração)' : ''}`));

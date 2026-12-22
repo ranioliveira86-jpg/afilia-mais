@@ -30,7 +30,7 @@ export function conexoesPublicas(uid) {
   const ig = lerConexao(uid, 'instagram');
   const wa = statusWhatsApp(uid);
   return {
-    shopee: { ok: sh.ok, afiliadoId: sh.dados.afiliadoId || null, desde: sh.dados.desde || null },
+    shopee: { ok: sh.ok, afiliadoId: sh.dados.afiliadoId || null, desde: sh.dados.desde || null, api: Boolean(sh.segredo?.appId) },
     telegram: { ok: tg.ok, bot: tg.dados.bot || null, chat: tg.dados.chat || null, chatNome: tg.dados.chatNome || null },
     instagram: { ok: ig.ok, usuario: ig.dados.usuario || null, igUserId: ig.dados.igUserId || null, login: Boolean(ig.dados.graph || ig.dados.modo), loginDisponivel: instagramLoginConfigured() },
     whatsapp: { ok: wa.status === 'conectado', ...wa },
