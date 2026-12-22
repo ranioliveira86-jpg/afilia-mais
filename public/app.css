@@ -494,3 +494,10 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 .checks label[hidden]{display:none}
 .checks{max-height:340px;overflow-y:auto}
 >>>>>>> busca-grupos
+
+.tag.nicho{display:inline-flex;align-items:center;gap:4px;background:var(--roxo-soft);color:var(--roxo-text);border-color:transparent;cursor:pointer}
+.tag.nicho svg{width:11px;height:11px}
+.nicho-op{display:block;width:100%;text-align:left;padding:11px 14px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer;font-size:14px}
+.nicho-op:first-child{border-top:0}
+.nicho-op:hover{background:var(--surface-2)}
+.nicho-op.on{background:var(--roxo-soft);color:var(--roxo-text);font-weight:600}

@@ -307,13 +307,28 @@ app.post('/api/conexoes/whatsapp', auth, rota(async (req, res) => {
   // Com "numero" no corpo conecta por código (celular); sem ele, por QR code (computador).
   res.json(await conectarWhatsApp(uid, { numero: req.body?.numero, aoConectar: n => salvarConexao(uid, 'whatsapp', { ...lerConexao(uid, 'whatsapp').dados, numero: n }) }));
 }));
+// Nichos para vincular aos grupos (cada grupo recebe só os produtos do nicho).
+const NICHOS = ['Achadinhos e utilidades', 'Automotivo', 'Beleza e maquiagem', 'Brinquedos', 'Bebês e maternidade', 'Casa e cozinha', 'Celulares e acessórios', 'Cuidados com a pele e cabelo', 'Decoração', 'Eletrônicos', 'Esporte e fitness', 'Ferramentas e construção', 'Infantil', 'Moda feminina', 'Moda masculina', 'Moda praia e fitness', 'Papelaria e escritório', 'Pet', 'Plus size', 'Saúde e bem-estar', 'Viagem e malas'];
+app.get('/api/nichos', auth, (req, res) => res.json(NICHOS));
 app.get('/api/conexoes/whatsapp', auth, rota(async (req, res) => {
   const st = statusWhatsApp(req.uid);
-  const ativos = new Set(lerConexao(req.uid, 'whatsapp').dados.gruposAtivos || []);
-  if (st.status === 'conectado') st.grupos = (await gruposWhatsApp(req.uid).catch(() => [])).map(g => ({ ...g, ativo: ativos.has(g.id) && g.podeEnviar }));
-  else if (config.demo) st.grupos = [{ id: 'demo-g1@g.us', nome: 'Achadinhos da Fabi #1', membros: 1024 }, { id: 'demo-g2@g.us', nome: 'Achadinhos da Fabi #2', membros: 876 }, { id: 'demo-g3@g.us', nome: 'Ofertas Casa e Cozinha', membros: 512 }].map(g => ({ ...g, dono: true, admin: true, podeEnviar: true, ativo: ativos.has(g.id) }));
+  const dadosWa = lerConexao(req.uid, 'whatsapp').dados;
+  const ativos = new Set(dadosWa.gruposAtivos || []), vinc = dadosWa.vinculos || {};
+  if (st.status === 'conectado') st.grupos = (await gruposWhatsApp(req.uid).catch(() => [])).map(g => ({ ...g, ativo: ativos.has(g.id) && g.podeEnviar, nicho: vinc[g.id] || null }));
+  else if (config.demo) st.grupos = [{ id: 'demo-g1@g.us', nome: 'Achadinhos da Fabi #1', membros: 1024 }, { id: 'demo-g2@g.us', nome: 'Achadinhos da Fabi #2', membros: 876 }, { id: 'demo-g3@g.us', nome: 'Ofertas Casa e Cozinha', membros: 512 }].map(g => ({ ...g, dono: true, admin: true, podeEnviar: true, ativo: ativos.has(g.id), nicho: vinc[g.id] || null }));
   st.sincronizadoEm = Date.now();
   res.json(st);
+}));
+// Vincula grupos a um nicho (ou desvincula, com nicho vazio).
+app.post('/api/conexoes/whatsapp/vinculos', auth, rota(async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 500) : [];
+  const nicho = req.body?.nicho ? String(req.body.nicho) : null;
+  if (nicho && !NICHOS.includes(nicho)) throw new Error('Nicho inválido.');
+  const c = lerConexao(req.uid, 'whatsapp');
+  const vinculos = { ...(c.dados.vinculos || {}) };
+  for (const id of ids) { if (nicho) vinculos[id] = nicho; else delete vinculos[id]; }
+  salvarConexao(req.uid, 'whatsapp', { ...c.dados, vinculos });
+  res.json({ ok: true });
 }));
 // Ativa ou desativa grupos para receber disparos. Só entram grupos em que o número consegue enviar.
 app.post('/api/conexoes/whatsapp/grupos', auth, rota(async (req, res) => {

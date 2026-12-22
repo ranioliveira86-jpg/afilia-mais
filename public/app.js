@@ -245,6 +245,7 @@ async function abrirLote(id, novos = []) {
       <div class="grid2"><label class="field"><span>Horário do primeiro envio</span><input class="input" type="time" id="lh" value="${esc(ed.hora)}"></label>
       <label class="field"><span>Intervalo entre produtos (minutos)</span><input class="input" type="number" min="0" max="120" id="li" value="${ed.intervalo}"></label></div>
       <div class="field"><span>Destinos</span>
+        ${grupos.some(g => g.nicho) ? `<label class="field" style="margin-bottom:8px"><span class="muted">Marcar os grupos de um nicho</span><select class="input" id="gnicho"><option value="">Escolher nicho…</option>${[...new Set(grupos.map(g => g.nicho).filter(Boolean))].sort().map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label>` : ''}
         ${grupos.length > 6 ? `<div class="gbusca">${ic('lupa')}<input class="input" id="gq" type="search" inputmode="search" autocomplete="off" placeholder="Buscar grupo pelo nome" value="${esc(buscaG)}"><span class="muted" id="gcont"></span></div>` : ''}
         <div class="checks">
         ${grupos.length ? grupos.map(g => `<label data-gl="${esc(semAcento(g.nome))}"><input type="checkbox" data-g="${esc(g.id)}" data-gn="${esc(g.nome)}" ${(ed.destinos.grupos || []).some(x => x.id === g.id) ? 'checked' : ''}>${chPill('whatsapp')} ${esc(g.nome)} ${g.membros ? `<span class="muted">${g.membros} membros</span>` : ''}</label>`).join('') : `<div class="warn">${c.whatsapp.ok ? 'Nenhum grupo ativo. Em <a href="#conexoes">Conexões</a>, ative os grupos que vão receber as ofertas.' : '<b>WhatsApp não conectado.</b> Conecte em Conexões para escolher os grupos.'}</div>`}
@@ -267,6 +268,7 @@ async function abrirLote(id, novos = []) {
       const cont = $('#gcont'); if (cont) cont.textContent = n ? `${n} marcado${n > 1 ? 's' : ''}` : '';
       const nada = $('#gnada'); if (nada) nada.hidden = !q || vis > 0;
     };
+    const gn = $('#gnicho'); if (gn) gn.onchange = () => { if (!gn.value) return; ler(); const ja = new Set((ed.destinos.grupos || []).map(x => x.id)); for (const g of grupos) if (g.nicho === gn.value && !ja.has(g.id)) ed.destinos.grupos.push({ id: g.id, nome: g.nome }); draw(); };
     const gq = $('#gq'); if (gq) gq.oninput = () => { buscaG = gq.value; filtrar(); };
     $$('[data-g]').forEach(x => x.addEventListener('change', filtrar));
     filtrar();
@@ -380,10 +382,11 @@ function waLista(wa) {
   const ind = WUI.aba === 'indisp';
   const acao = ind ? '' : (WUI.aba === 'ativos'
     ? `<button class="btn sm" id="wag-do" ${nSel ? '' : 'disabled'}>Desativar selecionados</button>`
-    : `<button class="btn sm primary" id="wag-do" ${nSel ? '' : 'disabled'}>Ativar selecionados</button>`);
-  return `<div class="wag-bar"><span class="muted">${nSel} de ${lista.length} selecionado${lista.length === 1 ? '' : 's'}</span><span class="row" style="gap:6px">${ind ? '' : `<button class="btn sm ghost" id="wag-all">${nSel === lista.length && lista.length ? 'Limpar seleção' : 'Selecionar filtrados'}</button>`}${acao}</span></div>
+    : `<button class="btn sm primary" id="wag-do" ${nSel ? '' : 'disabled'}>Ativar selecionados</button>`)
+    + (ind ? '' : `<button class="btn sm" id="wag-vinc" ${nSel ? '' : 'disabled'}>Vincular a nicho</button>`);
+  return `<div class="wag-bar"><span class="muted">${nSel} de ${lista.length} selecionado${lista.length === 1 ? '' : 's'}</span><span class="row" style="gap:6px;flex-wrap:wrap">${ind ? '' : `<button class="btn sm ghost" id="wag-all">${nSel === lista.length && lista.length ? 'Limpar seleção' : 'Selecionar filtrados'}</button>`}${acao}</span></div>
     <div class="wag-itens">${lista.map(g => `<div class="wag-i"><label class="wag-l">${ind ? '' : `<input type="checkbox" data-wasel="${esc(g.id)}" ${WUI.sel.has(g.id) ? 'checked' : ''}>`}<span class="wag-n">${esc(g.nome)}</span></label>
-      <span class="wag-b">${g.dono ? '<span class="tag">Dono</span>' : g.admin ? '<span class="tag">Admin</span>' : ''}${g.podeEnviar ? '<span class="tag ok">Pronto para envio</span>' : '<span class="tag no">Só administradores enviam</span>'}<span class="muted">${g.membros} membros</span></span>
+      <span class="wag-b">${g.nicho ? `<button type="button" class="tag nicho" data-wades="${esc(g.id)}" title="Desvincular do nicho">${esc(g.nicho)} ${ic('x')}</button>` : ''}${g.dono ? '<span class="tag">Dono</span>' : g.admin ? '<span class="tag">Admin</span>' : ''}${g.podeEnviar ? '<span class="tag ok">Pronto para envio</span>' : '<span class="tag no">Só administradores enviam</span>'}<span class="muted">${g.membros} membros</span></span>
       ${g.podeEnviar ? `<button type="button" class="tgl ${g.ativo ? 'on' : ''}" data-watgl="${esc(g.id)}" role="switch" aria-checked="${!!g.ativo}" aria-label="${g.ativo ? 'Desativar' : 'Ativar'} ${esc(g.nome)}"></button>` : ''}</div>`).join('') || `<p class="muted" style="margin:12px 0">${WUI.q ? 'Nenhum grupo com esse nome.' : WUI.aba === 'ativos' ? 'Nenhum grupo ativo ainda. Ative em Disponíveis.' : 'Nenhum grupo aqui.'}</p>`}</div>`;
 }
 async function waAtivar(ids, ativo) {
@@ -397,6 +400,32 @@ async function waAtivar(ids, ativo) {
     toast(ativo ? `${ids.length} grupo${ids.length > 1 ? 's' : ''} ativado${ids.length > 1 ? 's' : ''}` : `${ids.length} grupo${ids.length > 1 ? 's' : ''} desativado${ids.length > 1 ? 's' : ''}`);
   } catch (e) { falha(e); }
 }
+async function abrirVinculo(ids) {
+  if (!ids.length) return;
+  if (!S.nichos) { try { S.nichos = await GET('/api/nichos'); } catch (e) { return falha(e); } }
+  let escolhido = '', q = '';
+  const n = ids.length, rot = `Vincular ${n} grupo${n > 1 ? 's' : ''}`;
+  const draw = () => {
+    const lista = S.nichos.filter(x => semAcentoG(x).includes(semAcentoG(q).trim()));
+    $('#layer').innerHTML = `<div class="ov" id="ov"><div class="modal" style="max-width:520px" role="dialog" aria-modal="true" aria-label="${rot}"><div class="modal-h"><div><h2>${rot}</h2><div class="muted" style="font-size:13px">Os grupos passam a receber só os produtos deste nicho.</div></div><button class="btn ghost sm" id="mx" aria-label="Fechar">${ic('x')}</button></div>
+      <div class="ed"><label class="field"><span>Nicho</span><div class="gbusca" style="margin:0">${ic('lupa')}<input class="input" id="nq" type="search" autocomplete="off" placeholder="Selecione o nicho, digite para buscar" value="${esc(q)}"></div></label>
+      <div class="wag-itens" style="max-height:300px">${lista.map(x => `<button type="button" class="nicho-op ${x === escolhido ? 'on' : ''}" data-nicho="${esc(x)}">${esc(x)}</button>`).join('') || '<p class="muted" style="margin:12px">Nenhum nicho com esse nome.</p>'}</div>
+      ${escolhido ? '' : '<div class="info">Escolha o nicho que vai receber este grupo.</div>'}
+      <div class="row" style="justify-content:flex-end"><button class="btn ghost" id="mc">Cancelar</button><button class="btn primary" id="ms" ${escolhido ? '' : 'disabled'}>${rot}</button></div></div></div></div>`;
+    $('#mx').onclick = $('#mc').onclick = () => { $('#layer').innerHTML = ''; };
+    $('#ov').onclick = e => { if (e.target.id === 'ov') $('#layer').innerHTML = ''; };
+    const nq = $('#nq'); nq.oninput = () => { q = nq.value; draw(); const novo = $('#nq'); novo.focus(); novo.setSelectionRange(q.length, q.length); };
+    $$('[data-nicho]').forEach(b => b.onclick = () => { escolhido = b.dataset.nicho; draw(); });
+    $('#ms').onclick = async () => {
+      try {
+        await POST('/api/conexoes/whatsapp/vinculos', { ids, nicho: escolhido });
+        const set = new Set(ids); for (const g of S.wa.grupos) if (set.has(g.id)) g.nicho = escolhido;
+        ids.forEach(id => WUI.sel.delete(id)); $('#layer').innerHTML = ''; renderView(); toast(`${n} grupo${n > 1 ? 's' : ''} no nicho ${escolhido}`);
+      } catch (e) { falha(e); }
+    };
+  };
+  draw();
+}
 function ligarGruposWA() {
   const wa = S.wa; if (!wa || wa.status !== 'conectado' || !$('#wag-lista')) return;
   const repintar = () => { $('#wag-lista').innerHTML = waLista(wa); ligarLista(); };
@@ -404,6 +433,8 @@ function ligarGruposWA() {
     $$('[data-wasel]').forEach(x => x.onchange = () => { x.checked ? WUI.sel.add(x.dataset.wasel) : WUI.sel.delete(x.dataset.wasel); repintar(); });
     $$('[data-watgl]').forEach(b => b.onclick = () => waAtivar([b.dataset.watgl], !wa.grupos.find(g => g.id === b.dataset.watgl).ativo));
     if ($('#wag-all')) $('#wag-all').onclick = () => { const ids = gruposFiltrados(wa).map(g => g.id); const todos = ids.length && ids.every(id => WUI.sel.has(id)); ids.forEach(id => todos ? WUI.sel.delete(id) : WUI.sel.add(id)); repintar(); };
+    $$('[data-wades]').forEach(b => b.onclick = async () => { try { await POST('/api/conexoes/whatsapp/vinculos', { ids: [b.dataset.wades], nicho: '' }); wa.grupos.find(g => g.id === b.dataset.wades).nicho = null; renderView(); toast('Grupo desvinculado'); } catch (e) { falha(e); } });
+    if ($('#wag-vinc')) $('#wag-vinc').onclick = () => abrirVinculo(gruposFiltrados(wa).map(g => g.id).filter(id => WUI.sel.has(id)));
     if ($('#wag-do')) $('#wag-do').onclick = () => waAtivar(gruposFiltrados(wa).map(g => g.id).filter(id => WUI.sel.has(id)), WUI.aba !== 'ativos');
   };
   $$('[data-waaba]').forEach(b => b.onclick = () => { WUI.aba = b.dataset.waaba; WUI.sel.clear(); renderView(); });
