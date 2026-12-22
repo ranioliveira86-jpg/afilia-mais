@@ -463,6 +463,7 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 .pcode b{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:clamp(26px,9vw,36px);letter-spacing:.14em;color:var(--accent);user-select:all}
 .wa-num{display:grid;gap:10px;max-width:420px}
 
+<<<<<<< HEAD
 /* Grupos do WhatsApp em Conexões */
 .conn.wide{grid-column:1/-1}
 .wag{display:flex;flex-direction:column;gap:12px}
@@ -484,3 +485,12 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 .tgl.on{background:var(--roxo);border-color:var(--roxo)}
 .tgl.on::after{transform:translateX(18px);background:#fff}
 @media(max-width:640px){.wag-i{flex-wrap:wrap}.wag-b{justify-content:flex-start;width:100%;order:3}}
+=======
+/* Busca de grupos no lote */
+.gbusca{position:relative;display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.gbusca svg{position:absolute;left:11px;width:16px;height:16px;color:var(--muted);pointer-events:none}
+.gbusca .input{padding-left:34px}
+.gbusca .muted{font-size:12px;white-space:nowrap}
+.checks label[hidden]{display:none}
+.checks{max-height:340px;overflow-y:auto}
+>>>>>>> busca-grupos
