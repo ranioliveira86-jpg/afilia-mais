@@ -59,7 +59,13 @@ function normalizar(n) {
 export async function buscarProdutos({ q = '', ordem = 'vendas', pagina = 1, limite = 24 } = {}) {
   limite = Math.max(12, Math.min(50, Number(limite) || 24));
   if (!shopeeConfigured()) return { demo: true, ...buscarDemo({ q, ordem }) };
-  const d = await graphql(Q_PRODUTOS, { keyword: q || undefined, sortType: ORDENS[ordem] || 2, page: Number(pagina) || 1, limit: limite });
+  // A Shopee devolve "System Error [10000]" ao acaso. Tentamos de novo, e nas últimas vezes pedimos menos produtos.
+  let d, erro;
+  for (const lim of [limite, limite, Math.min(limite, 24), Math.min(limite, 20)]) {
+    try { d = await graphql(Q_PRODUTOS, { keyword: q || undefined, sortType: ORDENS[ordem] || 2, page: Number(pagina) || 1, limit: lim }); break; }
+    catch (e) { erro = e; await new Promise(r => setTimeout(r, 700)); }
+  }
+  if (!d) throw new Error(/10000/.test(erro?.message || '') ? 'A Shopee está instável agora. Toque em Buscar de novo em alguns segundos.' : erro.message);
   const res = d.productOfferV2;
   return { demo: false, itens: res.nodes.map(normalizar), temMais: res.pageInfo.hasNextPage };
 }
