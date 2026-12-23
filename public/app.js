@@ -52,7 +52,7 @@ function dayLabel(t) {
 }
 
 /* ---------- Estado ---------- */
-const S = { eu: null, lotes: [], envios: [], conn: null, wa: null, modelos: null, padrao: null, prod: null, sel: new Map(), q: '', ordem: 'vendas', hCh: 'todos', hSt: 'todos', wk: 0, pvCanal: 'whatsapp' };
+const S = { eu: null, lotes: [], envios: [], conn: null, wa: null, modelos: null, padrao: null, prod: null, sel: new Map(), q: '', ordem: 'melhor', hCh: 'todos', hSt: 'todos', wk: 0, pvCanal: 'whatsapp' };
 
 async function carregar() {
   const [lotes, envios, conn] = await Promise.all([GET('/api/lotes'), GET('/api/envios'), GET('/api/conexoes')]);
@@ -241,22 +241,66 @@ function vPainel() {
 }
 
 /* ---------- Em alta ---------- */
+// Palavras de busca de cada nicho (um toque e a lista já vem filtrada).
+const NICHO_BUSCA = { 'Achadinhos e utilidades': 'achadinhos utilidades', 'Automotivo': 'acessórios automotivo carro', 'Beleza e maquiagem': 'maquiagem', 'Brinquedos': 'brinquedos', 'Bebês e maternidade': 'bebê', 'Casa e cozinha': 'cozinha utensílios', 'Celulares e acessórios': 'capinha celular', 'Cuidados com a pele e cabelo': 'skincare cabelo', 'Decoração': 'decoração casa', 'Eletrônicos': 'eletrônicos', 'Esporte e fitness': 'fitness academia', 'Ferramentas e construção': 'ferramentas', 'Infantil': 'roupa infantil', 'Moda feminina': 'moda feminina', 'Moda masculina': 'moda masculina', 'Moda praia e fitness': 'moda praia', 'Papelaria e escritório': 'papelaria', 'Pet': 'pet cachorro gato', 'Plus size': 'plus size', 'Saúde e bem-estar': 'bem-estar', 'Viagem e malas': 'mala viagem' };
+const FILTROS0 = { desc: 0, com: 0, preco: '', nota: false, semLote: false };
+S.filtros = S.filtros || { ...FILTROS0 }; S.pag = S.pag || 1; S.nichoAtivo = S.nichoAtivo || '';
+// Nota Turbo (0 a 100): mistura vendas (35%), comissão (30%), desconto (20%) e avaliação (15%),
+// comparando os produtos que estão na tela. Quanto maior, melhor para divulgar.
+function pontuar(itens) {
+  const maxV = Math.max(1, ...itens.map(p => p.vendas || 0));
+  for (const p of itens) {
+    const v = Math.log1p(p.vendas || 0) / Math.log1p(maxV), c = Math.min(p.comissao || 0, 20) / 20, d = Math.min(p.desconto || pct(p.preco, p.precoAntigo), 70) / 70, n = p.nota ? Math.max(0, Math.min(1, p.nota - 4)) : 0.5;
+    p.turbo = Math.round(100 * (0.35 * v + 0.30 * c + 0.20 * d + 0.15 * n));
+  }
+  const por = k => { const o = [...itens].sort((a, b) => (b[k] || 0) - (a[k] || 0)); return new Set(o.slice(0, Math.max(1, Math.ceil(o.length / 4))).map(x => x.itemId)); };
+  const topV = por('vendas'), topC = por('comissao');
+  for (const p of itens) { p.tags = []; if (topV.has(p.itemId) && p.vendas) p.tags.push('Vende muito'); if (topC.has(p.itemId) && p.comissao >= 8) p.tags.push('Paga bem'); }
+}
+function emLoteDe(p) { return S.lotes.filter(l => l.itens.some(x => x.itemId === p.itemId)).map(l => l.nome); }
+function visiveis() {
+  const f = S.filtros, itens = S.prod?.itens || [];
+  let r = itens.filter(p => (!f.desc || (p.desconto || pct(p.preco, p.precoAntigo)) >= f.desc) && (!f.com || p.comissao >= f.com) && (!f.preco || p.preco <= Number(f.preco)) && (!f.nota || p.nota >= 4.5) && (!f.semLote || !emLoteDe(p).length));
+  if (S.ordem === 'melhor') r = [...r].sort((a, b) => b.turbo - a.turbo);
+  else if (S.ordem === 'comissao') r = [...r].sort((a, b) => b.comissao - a.comissao);
+  else if (S.ordem === 'menor') r = [...r].sort((a, b) => a.preco - b.preco);
+  return r;
+}
 function vEmAlta() {
-  const P = S.prod;
-  const lista = !P ? '<div class="loading">Buscando produtos…</div>' : P.erro ? `<div class="card"><b class="bad-t">Não deu para buscar na Shopee.</b><p class="muted">${esc(P.erro)}</p></div>` : !P.itens.length ? '<p class="muted">Nenhum produto encontrado com essa busca.</p>'
-    : `<div class="offers">${P.itens.map((p, i) => { const on = S.sel.has(p.itemId); const emLote = S.lotes.filter(l => l.itens.some(x => x.itemId === p.itemId)).map(l => l.nome);
-      return `<div class="offer pick ${on ? 'on' : ''}" data-pick="${esc(p.itemId)}" role="checkbox" aria-checked="${on}" tabindex="0"><div class="ck">${on ? '✓' : ''}</div><span class="rank">#${i + 1}</span><img src="${esc(p.img)}" alt="" loading="lazy">
+  const P = S.prod, f = S.filtros;
+  const vis = P && !P.erro ? visiveis() : [];
+  const nFiltros = (f.desc ? 1 : 0) + (f.com ? 1 : 0) + (f.preco ? 1 : 0) + (f.nota ? 1 : 0) + (f.semLote ? 1 : 0);
+  const cards = vis.map((p, i) => { const on = S.sel.has(p.itemId); const lotes = emLoteDe(p);
+    return `<div class="offer pick ${on ? 'on' : ''}" data-pick="${esc(p.itemId)}" role="checkbox" aria-checked="${on}" tabindex="0"><div class="ck">${on ? '✓' : ''}</div><span class="rank turbo" title="Nota Turbo: mistura vendas, comissão, desconto e avaliação. Quanto maior, melhor para divulgar.">⚡ ${p.turbo}</span><img src="${esc(p.img)}" alt="" loading="lazy">
       <div class="b"><div class="tt">${esc(p.titulo)}</div><div class="price"><b>R$ ${brl(p.preco)}</b>${p.precoAntigo > p.preco ? `<s>R$ ${brl(p.precoAntigo)}</s><span class="off">-${pct(p.preco, p.precoAntigo)}%</span>` : ''}</div>
       <div class="stats"><span>${fmtN(p.vendas)} vendidos</span>${p.nota ? `<span>★ ${p.nota.toLocaleString('pt-BR')}</span>` : ''}</div>
-      <span class="comm">Comissão ${p.comissao.toLocaleString('pt-BR')}%</span>${emLote.length ? `<span class="inlote">No lote: ${esc(emLote.join(', '))}</span>` : ''}</div></div>`; }).join('')}</div>`;
-  return head('Produtos em alta', 'Os mais vendidos da Shopee agora. Marque os que quer divulgar e coloque num lote.')
+      <span class="comm">Comissão ${p.comissao.toLocaleString('pt-BR')}%</span>${p.tags.length ? `<div class="tagsrow">${p.tags.map(t => `<span class="mini">${t}</span>`).join('')}</div>` : ''}${lotes.length ? `<span class="inlote">No lote: ${esc(lotes.join(', '))}</span>` : ''}</div></div>`; }).join('');
+  const lista = !P ? '<div class="loading">Buscando produtos…</div>' : P.erro ? `<div class="card"><b class="bad-t">Não deu para buscar na Shopee.</b><p class="muted">${esc(P.erro)}</p></div>`
+    : !P.itens.length ? '<p class="muted">Nenhum produto encontrado com essa busca. Tente outra palavra ou um nicho acima.</p>'
+    : !vis.length ? `<div class="card"><b>Os filtros esconderam todos os ${P.itens.length} produtos.</b><p class="muted">Afrouxe um filtro ou toque em Limpar filtros.</p><button class="btn sm" data-fclear="1">Limpar filtros</button></div>`
+    : `<div class="offers">${cards}</div>${P.temMais ? '<div class="row" style="justify-content:center"><button class="btn" id="vermais">Ver mais produtos</button></div>' : ''}`;
+  const sel = (id, label, opts, val) => `<label class="fsel"><span>${label}</span><select class="input" id="${id}">${opts.map(([v, t]) => `<option value="${v}" ${String(val) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  return head('Produtos em alta', 'Ache o que vende bem e paga bem. Toque nos que quiser, ou deixe que eu monto um lote com os melhores.')
     + (P?.demo ? '<div class="info">Mostrando <b>produtos de exemplo</b>. Quando a chave da Open API da Shopee for configurada no servidor, esta tela passa a mostrar os produtos reais.</div>' : '')
+    + `<div class="nichos-r" role="tablist" aria-label="Nichos"><button class="chip ${S.nichoAtivo ? '' : 'on'}" data-nichor="">Todos</button>${Object.keys(NICHO_BUSCA).map(n => `<button class="chip ${S.nichoAtivo === n ? 'on' : ''}" data-nichor="${esc(n)}">${esc(n)}</button>`).join('')}</div>`
     + `<div class="toolbar"><form class="row" id="fbusca" style="flex:1"><input class="input search" id="tq" placeholder="Buscar produto ou categoria" value="${esc(S.q)}"><button class="btn" type="submit">Buscar</button></form>
-      <label class="row"><span class="muted">Ordenar</span><select class="input" id="tsort" style="width:auto"><option value="vendas">Mais vendidos</option><option value="comissao">Maior comissão</option><option value="menor">Menor preço</option><option value="relevancia">Relevância</option></select></label></div>` + lista;
+      <label class="row"><span class="muted">Ordenar</span><select class="input" id="tsort" style="width:auto"><option value="melhor">Melhor escolha (Nota Turbo)</option><option value="vendas">Mais vendidos</option><option value="comissao">Maior comissão</option><option value="menor">Menor preço</option></select></label></div>`
+    + `<div class="filtros">${sel('fdesc', 'Desconto mínimo', [[0, 'Qualquer'], [20, '20%'], [40, '40%'], [60, '60%']], f.desc)}${sel('fcom', 'Comissão mínima', [[0, 'Qualquer'], [5, '5%'], [10, '10%'], [15, '15%']], f.com)}
+      <label class="fsel"><span>Preço até (R$)</span><input class="input" id="fpreco" type="number" min="0" inputmode="numeric" placeholder="Sem limite" value="${esc(f.preco)}"></label>
+      <label class="fck"><input type="checkbox" id="fnota" ${f.nota ? 'checked' : ''}> Só nota 4,5 ou mais</label>
+      <label class="fck"><input type="checkbox" id="fsl" ${f.semLote ? 'checked' : ''}> Esconder os que já estão em lote</label>
+      ${nFiltros ? '<button class="btn ghost sm" data-fclear="1">Limpar filtros</button>' : ''}</div>`
+    + (P && !P.erro && P.itens.length ? `<div class="resumo"><span class="muted">${vis.length === P.itens.length ? `${vis.length} produtos` : `${vis.length} de ${P.itens.length} produtos (filtros ativos)`}</span>
+      <div class="row"><button class="btn sm" data-marcar="10">Marcar os 10 melhores</button><button class="btn sm" data-marcar="todos">Marcar todos</button><button class="btn sm primary" data-montar="8">Montar lote com os 8 melhores</button></div></div>` : '')
+    + lista;
 }
-async function carregarProdutos(redesenhar = true) {
-  S.prod = null; if (redesenhar && rota() === 'emalta') renderView();
-  try { S.prod = await GET(`/api/produtos?q=${encodeURIComponent(S.q)}&ordem=${S.ordem}`); } catch (e) { S.prod = { erro: e.message, itens: [] }; }
+async function carregarProdutos(redesenhar = true, mais = false) {
+  if (!mais) { S.prod = null; S.pag = 1; if (redesenhar && rota() === 'emalta') renderView(); } else S.pag++;
+  try {
+    const r = await GET(`/api/produtos?q=${encodeURIComponent(S.q)}&ordem=${S.ordem === 'melhor' ? 'vendas' : S.ordem}&pagina=${S.pag}&limite=50`);
+    if (mais && S.prod) { const ja = new Set(S.prod.itens.map(x => x.itemId)); S.prod.itens.push(...r.itens.filter(x => !ja.has(x.itemId))); S.prod.temMais = r.temMais; } else S.prod = r;
+    pontuar(S.prod.itens);
+  } catch (e) { if (mais) { S.pag--; toast('Não deu para carregar mais: ' + e.message); } else S.prod = { erro: e.message, itens: [] }; }
   if (rota() === 'emalta') renderView();
 }
 function renderSelbar() {
@@ -554,8 +598,11 @@ function renderView() {
   if (r !== ultima) window.scrollTo(0, 0);
   if (r === 'painel') { ligarRel(); if (!S.rel && !S.relErro && !S.relBusy) carregarRel(); }
   if (r === 'emalta') {
-    $('#tsort').value = S.ordem; $('#tsort').onchange = e => { S.ordem = e.target.value; carregarProdutos(); };
-    $('#fbusca').onsubmit = e => { e.preventDefault(); S.q = $('#tq').value.trim(); carregarProdutos(); };
+    $('#tsort').value = S.ordem; $('#tsort').onchange = e => { S.ordem = e.target.value; ['comissao', 'menor'].includes(S.ordem) ? carregarProdutos() : renderView(); };
+    $('#fbusca').onsubmit = e => { e.preventDefault(); S.q = $('#tq').value.trim(); S.nichoAtivo = ''; carregarProdutos(); };
+    const fl = () => { S.filtros = { desc: +$('#fdesc').value, com: +$('#fcom').value, preco: $('#fpreco').value, nota: $('#fnota').checked, semLote: $('#fsl').checked }; renderView(); };
+    ['#fdesc', '#fcom', '#fnota', '#fsl'].forEach(k => { $(k).onchange = fl; }); $('#fpreco').onchange = fl;
+    if ($('#vermais')) $('#vermais').onclick = () => { $('#vermais').disabled = true; $('#vermais').textContent = 'Carregando…'; carregarProdutos(false, true); };
     if (!S.prod && ultima !== 'emalta') setTimeout(() => carregarProdutos(false));
   }
   if (r === 'modelos' && S.modelos) {
@@ -584,11 +631,15 @@ function renderView() {
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-pick],[data-lnew],[data-led],[data-ldel],[data-ltog],[data-lrm],[data-lrun],[data-hc],[data-hs],[data-var],[data-shopee],[data-off],[data-usar],[data-cdel],#wprev,#wnext,#wtoday');
+  const t = e.target.closest('[data-pick],[data-nichor],[data-fclear],[data-marcar],[data-montar],[data-lnew],[data-led],[data-ldel],[data-ltog],[data-lrm],[data-lrun],[data-hc],[data-hs],[data-var],[data-shopee],[data-off],[data-usar],[data-cdel],#wprev,#wnext,#wtoday');
   if (!t) return;
   const d = t.dataset;
   try {
     if (d.pick) { const p = S.prod.itens.find(x => x.itemId === d.pick); S.sel.has(d.pick) ? S.sel.delete(d.pick) : S.sel.set(d.pick, p); const on = S.sel.has(d.pick); t.classList.toggle('on', on); t.setAttribute('aria-checked', on); t.querySelector('.ck').textContent = on ? '✓' : ''; return renderSelbar(); }
+    if (d.nichor !== undefined) { S.nichoAtivo = d.nichor; S.q = d.nichor ? NICHO_BUSCA[d.nichor] : ''; return carregarProdutos(); }
+    if (d.fclear) { S.filtros = { ...FILTROS0 }; return renderView(); }
+    if (d.marcar) { const v = visiveis(); for (const p of d.marcar === 'todos' ? v : v.slice(0, 10)) S.sel.set(p.itemId, p); renderView(); return toast(`${S.sel.size} produto${S.sel.size > 1 ? 's' : ''} marcado${S.sel.size > 1 ? 's' : ''}`); }
+    if (d.montar) { const v = visiveis().slice(0, +d.montar); if (!v.length) return toast('Nenhum produto para montar o lote.'); S.sel.clear(); return abrirLote(null, v); }
     if (d.lnew) return abrirLote(null, []);
     if (d.led) return abrirLote(+d.led);
     if (d.ltog) { const l = S.lotes.find(x => x.id === +d.ltog); await PUT(`/api/lotes/${l.id}`, { ...l, ativo: !l.ativo }); S.lotes = await GET('/api/lotes'); renderView(); return toast(l.ativo ? `Lote "${l.nome}" pausado` : `Lote "${l.nome}" ativado`); }
