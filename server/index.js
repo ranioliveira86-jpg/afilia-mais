@@ -367,8 +367,6 @@ app.get('/demo/img/:n.svg', (req, res) => {
 });
 app.get('/saude', (req, res) => res.json({ ok: true }));
 app.use(express.static(path.join(raiz, 'public'), { extensions: ['html'] }));
-app.use('/api', (req, res) => res.status(404).json({ erro: 'Rota não encontrada' }));
-app.use((req, res) => res.sendFile(path.join(raiz, 'public', 'index.html')));
 
 primeiroAcesso();
 iniciarAgenda();
@@ -412,5 +410,8 @@ app.get('/api/painel/shopee', auth, rota(async (req, res) => {
   if (somarDias(ate, -90) > de) de = somarDias(ate, -90); // no máximo 90 dias por consulta
   res.json({ conectado: true, propria: cred.propria, ...(await relatorio(String(req.uid), cred, de, ate)) });
 }));
+
+app.use('/api', (req, res) => res.status(404).json({ erro: 'Rota não encontrada' }));
+app.use((req, res) => res.sendFile(path.join(raiz, 'public', 'index.html')));
 
 app.listen(config.port, () => console.log(`Chô Turbo IA rodando na porta ${config.port}${config.demo ? ' (modo demonstração)' : ''}`));
