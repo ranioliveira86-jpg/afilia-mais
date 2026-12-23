@@ -1,3 +1,6 @@
+// Erros soltos de bibliotecas (como o WhatsApp) não podem derrubar o servidor inteiro.
+process.on('unhandledRejection', e => console.error('[erro não tratado]', e?.message || e));
+process.on('uncaughtException', e => console.error('[exceção não tratada]', e?.message || e));
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
