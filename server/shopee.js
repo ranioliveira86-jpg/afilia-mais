@@ -34,7 +34,7 @@ const Q_PRODUTOS = `query($keyword:String,$sortType:Int,$page:Int,$limit:Int){
 }`;
 
 // sortType da Open API: 1 relevância, 2 mais vendidos, 3 preço maior, 4 preço menor, 5 maior comissão
-const ORDENS = { vendas: 2, comissao: 5, relevancia: 1, menor: 4 };
+const ORDENS = { melhor: 2, vendas: 2, comissao: 5, relevancia: 1, menor: 4 };
 
 function normalizar(n) {
   const preco = Number(n.priceMin || 0);
@@ -56,9 +56,10 @@ function normalizar(n) {
   };
 }
 
-export async function buscarProdutos({ q = '', ordem = 'vendas', pagina = 1 } = {}) {
+export async function buscarProdutos({ q = '', ordem = 'vendas', pagina = 1, limite = 24 } = {}) {
+  limite = Math.max(12, Math.min(50, Number(limite) || 24));
   if (!shopeeConfigured()) return { demo: true, ...buscarDemo({ q, ordem }) };
-  const d = await graphql(Q_PRODUTOS, { keyword: q || undefined, sortType: ORDENS[ordem] || 2, page: Number(pagina) || 1, limit: 24 });
+  const d = await graphql(Q_PRODUTOS, { keyword: q || undefined, sortType: ORDENS[ordem] || 2, page: Number(pagina) || 1, limit: limite });
   const res = d.productOfferV2;
   return { demo: false, itens: res.nodes.map(normalizar), temMais: res.pageInfo.hasNextPage };
 }

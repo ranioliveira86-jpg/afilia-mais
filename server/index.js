@@ -151,7 +151,7 @@ app.delete('/api/clientes/:id', auth, soAdmin, rota(async (req, res) => {
 
 /* ---------- Produtos ---------- */
 app.get('/api/produtos', auth, rota(async (req, res) => {
-  const r = await buscarProdutos({ q: req.query.q, ordem: req.query.ordem, pagina: req.query.pagina });
+  const r = await buscarProdutos({ q: req.query.q, ordem: req.query.ordem, pagina: req.query.pagina, limite: req.query.limite });
   const af = lerConexao(req.uid, 'shopee').dados.afiliadoId;
   r.itens = r.itens.map(p => ({ ...p, link: linkAfiliado(p.productLink, af) }));
   res.json(r);
