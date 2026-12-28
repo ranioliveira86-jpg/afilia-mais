@@ -9,6 +9,7 @@ import pino from 'pino';
 import { randomBytes } from 'node:crypto';
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, derivePairingCodeKey, aesEncryptCTR, bytesToCrockford, jidEncode, S_WHATSAPP_NET } from '@whiskeysockets/baileys';
 import { config } from '../config.js';
+import { db, agora } from '../db.js';
 
 
 const logger = pino({ level: 'silent' });
@@ -17,6 +18,27 @@ const loggerCodigo = pino({ level: 'info' });
 const sessoes = new Map(); // uid -> { sock, status, qr, codigo, numeroPedido, numero, erro, cancelado }
 const pasta = uid => path.join(config.dataDir, 'whatsapp', String(uid));
 const ESPERANDO = ['aguardando_qr', 'aguardando_codigo'];
+
+// Quedas: guardamos quando a sessão caiu até ela voltar. "encerrada" quer dizer que o WhatsApp desligou o aparelho e só um novo QR resolve.
+// Oscilação rápida de rede não vira alerta: o servidor tenta reabrir sozinho e só avisamos se passar de 2 minutos.
+const TOLERANCIA = 2 * 60000;
+const religar = new Map(); // uid -> { timer, tentativas }
+function registrarQueda(uid, encerrada) {
+  db.prepare('INSERT INTO whatsapp_quedas (usuario_id, quando, encerrada) SELECT id, ?, ? FROM usuarios WHERE id = ? ON CONFLICT(usuario_id) DO UPDATE SET encerrada = MAX(encerrada, excluded.encerrada)')
+    .run(agora(), encerrada ? 1 : 0, uid);
+}
+const limparQueda = uid => { db.prepare('DELETE FROM whatsapp_quedas WHERE usuario_id = ?').run(uid); };
+function quedaDe(uid) {
+  const q = db.prepare('SELECT quando, encerrada FROM whatsapp_quedas WHERE usuario_id = ?').get(uid);
+  return q && (q.encerrada || agora() - q.quando > TOLERANCIA) ? q.quando : null;
+}
+function cancelarReligar(uid) { clearTimeout(religar.get(uid)?.timer); religar.delete(uid); }
+function agendarReligar(uid, aoConectar) {
+  const tentativas = (religar.get(uid)?.tentativas || 0) + 1;
+  clearTimeout(religar.get(uid)?.timer);
+  const timer = setTimeout(() => conectarWhatsApp(uid, { aoConectar }).catch(() => agendarReligar(uid, aoConectar)), Math.min(3000 * 2 ** (tentativas - 1), 5 * 60000));
+  religar.set(uid, { timer, tentativas });
+}
 
 // Aceita "27 99999-9999", "(27) 99999 9999", "5527999999999" ou "+1 202 555 0100".
 // Sem o + e com 10 ou 11 dígitos, entende que é número do Brasil (DDD + número) e põe o 55.
@@ -32,8 +54,10 @@ const formatarCodigo = c => (c && c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4
 
 export function statusWhatsApp(uid) {
   const s = sessoes.get(uid);
-  if (!s) return { status: fs.existsSync(pasta(uid)) ? 'reconectando' : 'desconectado' };
+  const caiuEm = s?.status === 'conectado' ? null : quedaDe(uid);
+  if (!s) return { status: fs.existsSync(pasta(uid)) ? 'reconectando' : 'desconectado', caiuEm };
   return {
+    caiuEm,
     status: s.status,
     qr: s.status === 'aguardando_qr' ? s.qr : null,
     codigo: s.status === 'aguardando_codigo' ? formatarCodigo(s.codigo) : null,
@@ -80,10 +104,17 @@ async function pedirCodigoPareamento(sock, creds, numero) {
   return codigo;
 }
 
-export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
+export async function conectarWhatsApp(uid, { aoConectar, numero, reconectar } = {}) {
   const pedido = numero ? normalizarNumero(numero) : null; // com número: conecta por código; sem: por QR
   const atual = sessoes.get(uid);
   if (atual?.status === 'conectado') return statusWhatsApp(uid);
+  if (reconectar && !ESPERANDO.includes(atual?.status)) {
+    cancelarReligar(uid);
+    if (atual) { atual.cancelado = true; try { atual.sock?.end(undefined); } catch { /* já fechou */ } }
+    sessoes.delete(uid);
+    fs.rmSync(pasta(uid), { recursive: true, force: true });
+    return conectarWhatsApp(uid, { aoConectar, numero });
+  }
   if (atual && (ESPERANDO.includes(atual.status) || atual.status === 'abrindo')) {
     // Só recomeça se ainda estiver esperando o pareamento (nenhum aparelho ligado ainda).
     if (!pedido || !ESPERANDO.includes(atual.status)) return statusWhatsApp(uid);
@@ -151,16 +182,21 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
       s.qr = null;
       s.codigo = null;
       s.numero = (sock.user?.id || '').split(':')[0].split('@')[0];
+      cancelarReligar(uid);
+      limparQueda(uid);
       aoConectar?.(s.numero);
     }
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;
       console.log('[whatsapp] conexão fechada', uid, 'status', s.status, 'código', code, u.lastDisconnect?.error?.message || '');
       if (sessoes.get(uid) === s) sessoes.delete(uid);
+      const pareado = Boolean(state.creds.account); // este aparelho já tinha sido ligado ao WhatsApp
+      if (pareado && code !== DisconnectReason.restartRequired) registrarQueda(uid, code === DisconnectReason.loggedOut);
       if (code === DisconnectReason.loggedOut) {
+        cancelarReligar(uid);
         fs.rmSync(pasta(uid), { recursive: true, force: true });
-      } else if (s.status === 'conectado' || code === DisconnectReason.restartRequired) {
-        setTimeout(() => conectarWhatsApp(uid, { aoConectar }).catch(() => {}), 3000);
+      } else if (pareado || code === DisconnectReason.restartRequired) {
+        agendarReligar(uid, aoConectar);
       } else if (ESPERANDO.includes(s.status)) {
         // O QR ou o código venceu sem ninguém parear: limpa para a tela voltar a oferecer a conexão.
         fs.rmSync(pasta(uid), { recursive: true, force: true });
@@ -172,6 +208,9 @@ export async function conectarWhatsApp(uid, { aoConectar, numero } = {}) {
 
 export async function desconectarWhatsApp(uid) {
   const s = sessoes.get(uid);
+  if (s) s.cancelado = true; // desligar de propósito não é queda
+  cancelarReligar(uid);
+  limparQueda(uid);
   try { await s?.sock?.logout(); } catch { /* ignora */ }
   sessoes.delete(uid);
   fs.rmSync(pasta(uid), { recursive: true, force: true });

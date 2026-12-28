@@ -1,6 +1,6 @@
 // Painel de resultados: comissão, pedidos e produtos que mais renderam, direto da API de afiliados
 // da Shopee (conversionReport) com as credenciais da própria conta. Os dados nunca são misturados entre contas.
-import { graphql } from './shopee.js';
+import { graphql, linkDoApp } from './shopee.js';
 
 const FUSO = 'America/Sao_Paulo';
 const diaBR = secs => new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(secs * 1000));
@@ -30,7 +30,7 @@ async function pagina(cred, f, ini, fim, scroll) {
 }
 
 async function conversoes(cred, de, ate) {
-  const f = { no: ['purchaseTime', 'conversionId', 'conversionStatus', 'totalCommission', 'netCommission'], pedido: ['orderId', 'orderStatus'], item: ['itemId', 'itemName', 'qty', 'itemTotalCommission', 'actualAmount'] };
+  const f = { no: ['purchaseTime', 'conversionId', 'utmContent', 'totalCommission', 'netCommission'], pedido: ['orderId', 'orderStatus'], item: ['itemId', 'itemName', 'qty', 'itemTotalCommission', 'actualAmount'] };
   const todos = [];
   const fim = fimBR(ate);
   for (let ini = inicioBR(de); ini <= fim; ini += 30 * 86400) { // a Shopee limita a janela de cada consulta
@@ -44,42 +44,56 @@ async function conversoes(cred, de, ate) {
       scroll = r.pageInfo.scrollId;
     }
   }
-  return todos;
+  return { nodes: todos, temOrigem: f.no.includes('utmContent') };
 }
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 export function classificar(status) {
   const s = String(status || '').toUpperCase();
   if (/CANCEL|REJECT|INVALID|FRAUD/.test(s)) return 'canceladas';
-  if (/COMPLET|PAID|CONFIRM|VALID|SETTLE/.test(s)) return 'confirmadas';
+  if (/COMPLET/.test(s)) return 'confirmadas';
   return 'pendentes';
 }
 
-export function resumir(nodes, de, ate) {
+// A Shopee informa o status por pedido, e uma conversão pode ter pedidos com status diferentes.
+// Quando todos têm o mesmo status vale a comissão total da conversão; quando não, somamos os itens de cada pedido.
+function pedidosDe(n) {
+  const total = num(n.totalCommission ?? n.netCommission);
+  const orders = n.orders?.length ? n.orders : [{}];
+  const lista = orders.map(o => ({ tipo: classificar(o.orderStatus), itens: o.items || [], valor: (o.items || []).reduce((a, it) => a + num(it.itemTotalCommission), 0) }));
+  const mesmoStatus = lista.every(p => p.tipo === lista[0].tipo);
+  if (mesmoStatus || !lista.some(p => p.valor)) for (const p of lista) p.valor = total / lista.length;
+  return lista;
+}
+
+export function resumir(nodes, de, ate, temOrigem = true) {
   const dias = new Map();
   for (let t = inicioBR(de); t <= fimBR(ate); t += 86400) dias.set(diaBR(t + 3600), 0);
   const cont = { confirmadas: 0, pendentes: 0, canceladas: 0 };
+  const comissao = { confirmadas: 0, pendentes: 0 };
+  const app = { comissao: 0, pedidos: 0 };
   const produtos = new Map();
-  let comissao = 0, comissaoConfirmada = 0, pedidos = 0;
   for (const n of nodes) {
-    const tipo = classificar(n.conversionStatus);
-    const valor = num(n.totalCommission ?? n.netCommission);
-    const nPed = Math.max(1, (n.orders || []).length);
-    cont[tipo] += nPed;
-    if (tipo === 'canceladas') continue;
-    comissao += valor; pedidos += nPed;
-    if (tipo === 'confirmadas') comissaoConfirmada += valor;
-    const dia = diaBR(num(n.purchaseTime));
-    if (dias.has(dia)) dias.set(dia, dias.get(dia) + valor);
-    for (const o of n.orders || []) for (const it of o.items || []) {
-      const k = String(it.itemId || it.itemName);
-      const a = produtos.get(k) || { itemId: String(it.itemId || ''), nome: it.itemName || 'Produto', qtd: 0, comissao: 0 };
-      a.qtd += num(it.qty) || 1; a.comissao += num(it.itemTotalCommission); produtos.set(k, a);
+    const dia = diaBR(num(n.purchaseTime)), doApp = linkDoApp(n.utmContent);
+    for (const p of pedidosDe(n)) {
+      cont[p.tipo]++;
+      if (p.tipo === 'canceladas') continue;
+      comissao[p.tipo] += p.valor;
+      if (doApp) { app.comissao += p.valor; app.pedidos++; }
+      if (dias.has(dia)) dias.set(dia, dias.get(dia) + p.valor);
+      for (const it of p.itens) {
+        const k = String(it.itemId || it.itemName);
+        const a = produtos.get(k) || { itemId: String(it.itemId || ''), nome: it.itemName || 'Produto', qtd: 0, comissao: 0 };
+        a.qtd += num(it.qty) || 1; a.comissao += num(it.itemTotalCommission); produtos.set(k, a);
+      }
     }
   }
   const r2 = x => Math.round(x * 100) / 100;
+  const confirmada = r2(comissao.confirmadas), pendente = r2(comissao.pendentes);
   return {
-    de, ate, comissao: r2(comissao), comissaoConfirmada: r2(comissaoConfirmada), pedidos, status: cont,
+    de, ate, comissao: r2(confirmada + pendente), comissaoConfirmada: confirmada, comissaoPendente: pendente,
+    pedidos: cont.confirmadas + cont.pendentes, status: cont,
+    app: temOrigem ? { comissao: r2(app.comissao), pedidos: app.pedidos } : null, // null: a Shopee não informou a origem das vendas
     dias: [...dias].map(([dia, v]) => ({ dia, comissao: r2(v) })),
     produtos: [...produtos.values()].sort((a, b) => b.comissao - a.comissao || b.qtd - a.qtd).slice(0, 10).map(p => ({ ...p, comissao: r2(p.comissao) })),
   };
@@ -87,9 +101,10 @@ export function resumir(nodes, de, ate) {
 
 const cache = new Map();
 export async function relatorio(chave, cred, de, ate) {
-  const k = `${chave}|${de}|${ate}`, c = cache.get(k);
+  const k = `${chave}|${cred.appId}|${de}|${ate}`, c = cache.get(k);
   if (c && Date.now() - c.t < 120000) return c.v;
-  const v = resumir(await conversoes(cred, de, ate), de, ate);
+  const { nodes, temOrigem } = await conversoes(cred, de, ate);
+  const v = resumir(nodes, de, ate, temOrigem);
   cache.set(k, { t: Date.now(), v });
   if (cache.size > 200) cache.delete(cache.keys().next().value);
   return v;

@@ -14,6 +14,8 @@ Site e app web para agendar e disparar ofertas de afiliado da Shopee em grupos d
   - Telegram: bot do próprio cliente (token do @BotFather) enviando foto, texto e botão "Comprar na Shopee".
   - Instagram: API oficial da Meta. Feed como carrossel com os produtos do lote e um story por produto.
 - **Mensagens**: modelo de texto por canal com variáveis e prévia.
+- **Resultados na Shopee**: comissão (confirmada e pendente), pedidos, vendas vindas dos links do app (marca `choturbo` no Sub_id) e posição no ranking. Cada conta usa só o próprio App ID e Secret; a chave do servidor nunca entra aqui. O ranking aparece a partir de 5 participantes e não mostra dados de ninguém.
+- **Queda do WhatsApp**: alerta com data e hora no painel e botão para reconectar pelo QR code.
 - **Histórico**: cada envio com status e o motivo das falhas.
 - Funciona no computador e no celular (pode ser instalado na tela inicial).
 
@@ -22,7 +24,8 @@ Site e app web para agendar e disparar ofertas de afiliado da Shopee em grupos d
 - **Link de afiliado do cliente**: hoje o link é montado no formato `an_redir` com o ID de afiliado do cliente. Precisa de um teste real (uma compra pelo link) para confirmar que a comissão cai na conta do cliente. Se não cair, a alternativa é cada cliente gerar os links pela própria chave.
 - **Instagram**: botão "Entrar com Instagram". A cliente entra com a conta do Instagram e autoriza; não precisa colar ID nem token. Dois caminhos, o primeiro tem prioridade: (1) **login unificado** (apps novos da Meta), com as variáveis `META_APP_ID`, `META_APP_SECRET` (aba Básico do app) e `META_LOGIN_CONFIG_ID` (configuração de login criada no painel); (2) **Business Login do Instagram**, com `INSTAGRAM_APP_ID` e `INSTAGRAM_APP_SECRET` (só apps antigos). Nos dois, o endereço `https://SEU-DOMINIO/api/instagram/retorno` precisa estar cadastrado como URL de redirecionamento no app. Sem as variáveis, a tela continua com o ID e o token colados. Enquanto o app da Meta estiver em modo desenvolvimento, só contas adicionadas como testadoras entram; para qualquer cliente é preciso a análise do app (acesso avançado).
 - **WhatsApp**: usa WhatsApp Web (não oficial). Use chip dedicado e ritmo de envio humano.
-- Painel de ganhos (comissões e pedidos) e ofertas avulsas ficaram para a próxima etapa.
+- Ofertas avulsas ficaram para a próxima etapa.
+- **Cliques no painel**: a API de afiliados da Shopee não devolve o total de cliques, só o horário do clique de cada venda (`clickTime`).
 
 ## Rodar no computador
 

@@ -167,6 +167,12 @@ async function carregarRel() {
   S.relBusy = false;
   if (rota() === 'painel') { const el = $('#rel'); if (el) { el.innerHTML = relConteudo(); ligarRel(); } }
 }
+function kpiApp(r) {
+  const card = (v, d) => `<div class="kpi"><div class="label">Contribuição do Chô Turbo</div><div class="v num">${v}</div><div class="d">${d}</div></div>`;
+  if (!r.app) return card('–', 'A Shopee não informou a origem das vendas agora. Tente atualizar mais tarde.');
+  if (!r.app.pedidos) return card('R$ 0,00', 'Ainda não houve vendas pelos links do app neste período. Quando alguém comprar por um link enviado pelo Chô Turbo, a comissão aparece aqui.');
+  return card('R$ ' + brl(r.app.comissao), `${r.app.pedidos} pedido${r.app.pedidos > 1 ? 's' : ''} pelos links do app${r.comissao ? ` · ${Math.round(r.app.comissao / r.comissao * 100)}% da comissão` : ''}`);
+}
 function relConteudo() {
   if (S.relErro) return `<div class="warn">${esc(S.relErro)}</div><div class="row"><button class="btn sm" id="rel-tentar">Tentar de novo</button></div>`;
   const r = S.rel;
@@ -180,15 +186,18 @@ function relConteudo() {
   const st = r.status, totPed = st.confirmadas + st.pendentes + st.canceladas;
   const rs = n => 'R$ ' + brl(n);
   return `<div class="kpis">
-    <div class="kpi"><div class="label">Comissão do período</div><div class="v num">${rs(r.comissao)}</div><div class="d">${brISO(r.de)} a ${brISO(r.ate)} · sem cancelados</div></div>
-    <div class="kpi"><div class="label">Já confirmada</div><div class="v num">${rs(r.comissaoConfirmada)}</div><div class="d">O resto ainda pode mudar</div></div>
+    <div class="kpi"><div class="label">Comissão do período</div><div class="v num">${rs(r.comissao)}</div>
+      <div class="partes"><span><i class="ok"></i>Confirmada <b class="num">${rs(r.comissaoConfirmada)}</b></span><span><i class="pend-c"></i>Pendente <b class="num">${rs(r.comissaoPendente)}</b></span></div>
+      <div class="d">${brISO(r.de)} a ${brISO(r.ate)} · sem cancelados</div></div>
+    ${kpiApp(r)}
     <div class="kpi"><div class="label">Pedidos</div><div class="v num">${totPed}</div><div class="d">${st.confirmadas} confirm. · ${st.pendentes} pend. · ${st.canceladas} canc.</div></div>
+    ${r.ranking ? `<div class="kpi"><div class="label">Seu ranking</div><div class="v num">${r.ranking.posicao}º <small>de ${r.ranking.total}</small></div><div class="d">Por comissão, entre os usuários do Chô Turbo. Últimos 30 dias, atualizado uma vez por dia.</div></div>` : ''}
   </div>
   <div class="dash"><div class="card"><div class="card-head"><h2>Performance diária</h2></div>
     ${r.comissao || r.pedidos ? `<div class="barras" role="img" aria-label="Comissão por dia">${r.dias.map(d => `<div class="barra" title="${brISO(d.dia)}: ${rs(d.comissao)}"><i style="height:${Math.max(2, Math.round(d.comissao / maxD * 100))}%"></i><span>${r.dias.length <= 14 ? brISO(d.dia) : ''}</span></div>`).join('')}</div>` : '<p class="muted">Sem vendas no período. Quando houver, o histórico diário aparece aqui.</p>'}</div>
   <div class="card"><div class="card-head"><h2>Produtos que mais renderam</h2></div>
     ${r.produtos.length ? `<div class="list">${r.produtos.map((p, i) => `<div class="grp"><span><b class="num">${i + 1}.</b> ${esc(p.nome)}</span><span class="muted">${p.qtd} un. · <b class="num">${rs(p.comissao)}</b></span></div>`).join('')}</div>` : '<p class="muted">Ainda sem vendas no período.</p>'}</div></div>
-  <p class="muted" style="font-size:12px;margin:0">Dias no horário de Brasília. Comissão estimada: pedidos pendentes podem mudar até a Shopee confirmar.${r.propria === false ? ' Usando a chave do servidor.' : ''} <a href="#" id="rel-sair">Desligar painel</a></p>`;
+  <p class="muted" style="font-size:12px;margin:0">Dias no horário de Brasília. Comissão estimada: pedidos pendentes podem mudar até a Shopee confirmar. <a href="#" id="rel-sair">Desligar painel</a></p>`;
 }
 function relBloco() {
   const chips = PERIODOS.map(([k, t]) => `<button type="button" class="${(S.relPer || '7') === k ? 'on' : ''}" data-relper="${k}">${t}</button>`).join('');
@@ -207,6 +216,48 @@ function ligarRel() {
   if ($('#frel')) $('#frel').onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Conferindo…'; try { await POST('/api/conexoes/shopee/api', { appId: f.appId, secret: f.secret }); S.conn = await GET('/api/conexoes'); S.rel = null; carregarRel(); $('#rel').innerHTML = relConteudo(); toast('Painel ligado'); } catch (er) { const el = $('#relerr'); el.hidden = false; el.textContent = er.message; b.disabled = false; b.textContent = 'Ligar painel'; } };
 }
 
+/* ---------- WhatsApp caiu: alerta e reconexão ---------- */
+function alertaWA() {
+  const q = S.conn?.whatsapp?.caiuEm; if (!q) return '';
+  const dia = new Date(q).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return `<div class="card" role="alert" style="border-color:var(--bad);background:var(--bad-soft);padding:12px 16px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b style="color:var(--bad)">Seu WhatsApp caiu em ${dia} às ${fmtTime(q)}.</b> As ofertas não saem nos grupos até você reconectar.</span><button class="btn sm primary" data-wareco="1">Reconectar agora</button></div>`;
+}
+async function reconectarWA() {
+  let st = null, erro = '', timer, aberto = true, codigo = false;
+  const fechar = () => { aberto = false; clearTimeout(timer); $('#layer').innerHTML = ''; };
+  const draw = () => {
+    if (!aberto) return;
+    const passos = ultimo => `<ol class="steps"><li>No celular das ofertas, abra o WhatsApp.</li><li>Toque em Aparelhos conectados e depois em Conectar aparelho.</li><li>${ultimo}</li></ol>`;
+    const corpo = erro ? `<div class="warn">${esc(erro)}</div><div class="row"><button class="btn primary" id="wr-de-novo">Tentar de novo</button></div>`
+      : st?.status === 'aguardando_codigo' && st.codigo ? `<div class="pcode" aria-live="polite"><small>Seu código</small><b>${esc(st.codigo)}</b></div>${passos('Escolha <b>Conectar com número de telefone</b> e digite o código acima.')}`
+      : codigo ? `<form id="wr-num" class="wa-num"><label class="field"><span>Número do WhatsApp das ofertas</span><input class="input" name="numero" type="tel" inputmode="tel" autocomplete="tel" placeholder="27 99999 9999" required></label><button class="btn primary" type="submit">Gerar código</button></form>`
+      : st?.status === 'aguardando_qr' && st.qr ? `<div class="qr"><img src="${st.qr}" alt="QR code do WhatsApp"></div>${passos('Aponte a câmera para este código.')}<div class="row"><button class="btn sm ghost" id="wr-cod">Estou no celular, prefiro um código</button></div>`
+      : '<div class="loading" aria-live="polite">Gerando o QR code…</div>';
+    $('#layer').innerHTML = `<div class="ov" id="ov"><div class="modal" style="max-width:520px" role="dialog" aria-modal="true" aria-label="Reconectar o WhatsApp"><div class="modal-h"><h2>Reconectar o WhatsApp</h2><button class="btn ghost sm" id="mx" aria-label="Fechar">${ic('x')}</button></div><div class="ed">${corpo}</div></div></div>`;
+    $('#mx').onclick = fechar;
+    if ($('#wr-de-novo')) $('#wr-de-novo').onclick = () => pedir({ reconectar: true });
+    if ($('#wr-cod')) $('#wr-cod').onclick = () => { codigo = true; draw(); };
+    if ($('#wr-num')) $('#wr-num').onsubmit = e => { e.preventDefault(); const numero = new FormData(e.target).get('numero'); codigo = false; pedir({ numero }); };
+  };
+  const receber = async novo => {
+    const mudou = JSON.stringify(novo) !== JSON.stringify(st); st = novo;
+    if (st.status === 'conectado') { fechar(); S.wa = null; S.conn = await GET('/api/conexoes'); renderView(); return toast('WhatsApp reconectado'); }
+    if (st.status === 'desconectado') erro = st.erro || 'O tempo do QR code acabou. Gere outro para continuar.';
+    if (mudou && !(codigo && !erro)) draw();
+    if (!erro) timer = setTimeout(acompanhar, 2000);
+  };
+  // Só para de acompanhar se a janela fechar (também com Esc).
+  const acompanhar = async () => {
+    if (!aberto || !$('#ov')) { aberto = false; return; }
+    try { const novo = await GET('/api/conexoes/whatsapp'); if (aberto && $('#ov')) await receber(novo); } catch { timer = setTimeout(acompanhar, 4000); }
+  };
+  const pedir = async corpo => {
+    clearTimeout(timer); erro = ''; st = null; draw();
+    try { const novo = await POST('/api/conexoes/whatsapp', corpo); if (aberto) await receber(novo); } catch (e) { erro = e.message; draw(); }
+  };
+  await pedir({ reconectar: true });
+}
+
 function vPainel() {
   const now = Date.now(), wk = now + 7 * 864e5, past = now - 7 * 864e5;
   const prox = proximos(14, 0);
@@ -220,6 +271,7 @@ function vPainel() {
   const c = S.conn;
   const falta = [!c.shopee.ok && 'Shopee', !c.whatsapp.ok && 'WhatsApp', !c.telegram.ok && 'Telegram', !c.instagram.ok && 'Instagram'].filter(Boolean);
   return head('Painel', 'Seus lotes de ofertas, os próximos disparos e o que já saiu.', '<a class="btn primary" href="#emalta">' + ic('emalta') + 'Escolher produtos em alta</a>')
+    + alertaWA()
     + (!c.shopee.ok ? `<div class="card" style="border-color:var(--accent);background:var(--accent-soft);padding:12px 16px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Conecte sua Shopee</b> para os links saírem com o seu ID de afiliado e a comissão ir para você.</span><a class="btn sm primary" href="#conexoes">Conectar</a></div>` : '')
     + (falhas.length ? `<div class="card" style="border-color:var(--bad);background:var(--bad-soft);padding:12px 16px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b style="color:var(--bad)">${falhas.length} envio${falhas.length > 1 ? 's' : ''} com falha.</b> ${esc(falhas[0].erro)}</span><a class="btn sm" href="#historico">Ver no histórico</a></div>` : '')
     + relBloco()
@@ -432,6 +484,7 @@ function vConexoes() {
   const estado = ok => ok ? '<span class="ok-t">● Conectado</span>' : '<span class="muted">○ Não conectado</span>';
   const wa = S.wa || c.whatsapp;
   return head('Conexões', 'Ligue sua conta de afiliado e os canais onde as ofertas vão sair.')
+    + alertaWA()
     + `<div class="conn-grid">
     <div class="card conn"><div class="conn-h"><div class="logo" style="background:#EE4D2D">S</div><div style="flex:1"><h2>Shopee</h2>${estado(c.shopee.ok)}</div></div>
       ${c.shopee.ok ? `<p>Seus links saem com o ID de afiliado <b class="num">${esc(c.shopee.afiliadoId)}</b>. A comissão das vendas vai para essa conta.</p><div class="row"><button class="btn sm" data-shopee="1">Trocar conta</button><button class="btn sm ghost danger" data-off="shopee">Desconectar</button></div>`
@@ -552,6 +605,7 @@ function acompanharWA() {
   GET('/api/conexoes/whatsapp').then(st => {
     const mudou = JSON.stringify(st) !== JSON.stringify(S.wa); S.wa = st;
     if (st.status === 'conectado' && !S.conn.whatsapp.ok) { S.conn.whatsapp = { ok: true, ...st }; toast('WhatsApp conectado'); }
+    S.conn.whatsapp.caiuEm = st.caiuEm;
     if (mudou && rota() === 'conexoes') renderView();
     if (['aguardando_qr', 'aguardando_codigo', 'abrindo', 'reconectando'].includes(st.status)) waPoll = setTimeout(acompanharWA, 2500);
   }).catch(() => {});
@@ -631,10 +685,11 @@ function renderView() {
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-pick],[data-nichor],[data-fclear],[data-marcar],[data-montar],[data-lnew],[data-led],[data-ldel],[data-ltog],[data-lrm],[data-lrun],[data-hc],[data-hs],[data-var],[data-shopee],[data-off],[data-usar],[data-cdel],#wprev,#wnext,#wtoday');
+  const t = e.target.closest('[data-wareco],[data-pick],[data-nichor],[data-fclear],[data-marcar],[data-montar],[data-lnew],[data-led],[data-ldel],[data-ltog],[data-lrm],[data-lrun],[data-hc],[data-hs],[data-var],[data-shopee],[data-off],[data-usar],[data-cdel],#wprev,#wnext,#wtoday');
   if (!t) return;
   const d = t.dataset;
   try {
+    if (d.wareco) return reconectarWA();
     if (d.pick) { const p = S.prod.itens.find(x => x.itemId === d.pick); S.sel.has(d.pick) ? S.sel.delete(d.pick) : S.sel.set(d.pick, p); const on = S.sel.has(d.pick); t.classList.toggle('on', on); t.setAttribute('aria-checked', on); t.querySelector('.ck').textContent = on ? '✓' : ''; return renderSelbar(); }
     if (d.nichor !== undefined) { S.nichoAtivo = d.nichor; S.q = d.nichor ? NICHO_BUSCA[d.nichor] : ''; return carregarProdutos(); }
     if (d.fclear) { S.filtros = { ...FILTROS0 }; return renderView(); }
@@ -665,12 +720,14 @@ window.addEventListener('hashchange', () => S.eu && renderView());
 async function iniciar() {
   try { S.eu = await GET('/api/eu'); } catch { return telaLogin(); }
   S.prod = null; S.modelos = null; S.wa = null; S.sel.clear();
+  // Resultados são de uma conta só: ao trocar de conta ou de login, nada da anterior pode ficar na tela.
+  S.rel = null; S.relErro = null; S.relBusy = false; S.relSeq = (S.relSeq || 0) + 1;
   await carregar();
   $('#root').innerHTML = shell();
   ultima = null;
   renderView();
 }
-setInterval(async () => { if (!S.eu || document.hidden) return; try { S.envios = await GET('/api/envios'); if (['painel', 'historico'].includes(rota()) && !$('#ov')) renderView(); } catch { /* ignora */ } }, 60000);
+setInterval(async () => { if (!S.eu || document.hidden) return; try { [S.envios, S.conn] = await Promise.all([GET('/api/envios'), GET('/api/conexoes')]); const digitando = document.activeElement?.closest?.('#view input'); if (['painel', 'historico'].includes(rota()) && !$('#ov') && !digitando) renderView(); } catch { /* ignora */ } }, 60000);
 iniciar();
 
 /* Volta do "Entrar com Instagram": avisa o resultado e limpa o endereço. */

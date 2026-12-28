@@ -71,6 +71,16 @@ CREATE TABLE IF NOT EXISTS envios (
   simulado INTEGER NOT NULL DEFAULT 0,
   quando INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS whatsapp_quedas (
+  usuario_id INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+  quando INTEGER NOT NULL,
+  encerrada INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS ranking (
+  usuario_id INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+  comissao REAL NOT NULL,
+  atualizado INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS envios_usuario ON envios(usuario_id, quando);
 `);
 
