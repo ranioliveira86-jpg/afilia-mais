@@ -104,7 +104,12 @@ export async function extrairAfiliado(link) {
   return id;
 }
 
-export function linkAfiliado(productLink, afiliadoId, subId = 'fabiapp') {
+// Marca que vai em todo link gerado pelo app. A Shopee devolve no relatório, em utmContent, no formato "sub1-sub2-sub3-sub4-sub5".
+const SUB_ID = 'choturbo';
+const MARCAS = new Set([SUB_ID, 'fabiapp']); // fabiapp: marca dos links enviados antes do nome Chô Turbo IA
+export const linkDoApp = utmContent => String(utmContent || '').toLowerCase().split(/[^a-z0-9]+/).some(s => MARCAS.has(s));
+
+export function linkAfiliado(productLink, afiliadoId, subId = SUB_ID) {
   if (!afiliadoId) return productLink;
   const u = new URL(REDIR);
   u.searchParams.set('origin_link', productLink);

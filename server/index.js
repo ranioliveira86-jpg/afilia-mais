@@ -10,6 +10,8 @@ import { hashSenha, conferirSenha, gerarToken, cifrar } from './seguranca.js';
 import { buscarProdutos, extrairAfiliado, imagemDemo, linkAfiliado, produtosDemo } from './shopee.js';
 import { relatorio, limparCache, hojeBR, somarDias } from './relatorio.js';
 import { graphql as graphqlShopee } from './shopee.js';
+import { atualizarRanking, chaveShopee, iniciarRanking, rankingDe, sairDoRanking } from './ranking.js';
+import { apagarCliques, cliquesDe, importarCliques } from './cliques.js';
 import { conexoesPublicas, lerConexao, salvarConexao, removerConexao } from './conexoes.js';
 import { MODELOS_PADRAO, modelosDe } from './modelos.js';
 import { executarLote, iniciarAgenda, loteParaJson, temDestino } from './disparos.js';
@@ -82,7 +84,7 @@ function auth(req, res, next) {
   next();
 }
 const soAdmin = (req, res, next) => (req.usuario.papel === 'admin' ? next() : res.status(403).json({ erro: 'Só a administradora pode fazer isso.' }));
-const rota = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => res.status(400).json({ erro: e.message || 'Erro inesperado' }));
+const rota = fn => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(400).json({ erro: e.message || 'Erro inesperado' }); } };
 
 const tentativas = new Map();
 app.post('/api/login', rota((req, res) => {
@@ -243,7 +245,11 @@ app.get('/api/conexoes', auth, (req, res) => res.json(conexoesPublicas(req.uid))
 
 app.post('/api/conexoes/shopee', auth, rota(async (req, res) => {
   const afiliadoId = await extrairAfiliado(req.body.link);
-  salvarConexao(req.uid, 'shopee', { afiliadoId, desde: agora() });
+  const antes = lerConexao(req.uid, 'shopee');
+  // Trocou de conta de afiliado: a chave do painel e os cliques eram da conta anterior, então saem junto.
+  const trocou = antes.dados.afiliadoId && antes.dados.afiliadoId !== afiliadoId;
+  salvarConexao(req.uid, 'shopee', { afiliadoId, desde: agora() }, trocou ? {} : undefined);
+  if (trocou) { limparCache(String(req.uid)); sairDoRanking(req.uid); apagarCliques(req.uid); }
   res.json({ ok: true, afiliadoId });
 }));
 
@@ -310,7 +316,8 @@ app.get('/api/instagram/retorno', auth, async (req, res) => {
 app.post('/api/conexoes/whatsapp', auth, rota(async (req, res) => {
   const uid = req.uid;
   // Com "numero" no corpo conecta por código (celular); sem ele, por QR code (computador).
-  res.json(await conectarWhatsApp(uid, { numero: req.body?.numero, aoConectar: n => salvarConexao(uid, 'whatsapp', { ...lerConexao(uid, 'whatsapp').dados, numero: n }) }));
+  // "reconectar" descarta a sessão que caiu e começa outra, para gerar um QR code novo.
+  res.json(await conectarWhatsApp(uid, { numero: req.body?.numero, reconectar: !!req.body?.reconectar, aoConectar: n => salvarConexao(uid, 'whatsapp', { ...lerConexao(uid, 'whatsapp').dados, numero: n }) }));
 }));
 // Nichos para vincular aos grupos (cada grupo recebe só os produtos do nicho).
 const NICHOS = ['Achadinhos e utilidades', 'Automotivo', 'Beleza e maquiagem', 'Brinquedos', 'Bebês e maternidade', 'Casa e cozinha', 'Celulares e acessórios', 'Cuidados com a pele e cabelo', 'Decoração', 'Eletrônicos', 'Esporte e fitness', 'Ferramentas e construção', 'Infantil', 'Moda feminina', 'Moda masculina', 'Moda praia e fitness', 'Papelaria e escritório', 'Pet', 'Plus size', 'Saúde e bem-estar', 'Viagem e malas'];
@@ -354,6 +361,7 @@ app.delete('/api/conexoes/:tipo', auth, rota(async (req, res) => {
   const tipo = req.params.tipo;
   if (!['shopee', 'telegram', 'instagram', 'whatsapp'].includes(tipo)) throw new Error('Conexão inválida');
   if (tipo === 'whatsapp') await desconectarWhatsApp(req.uid);
+  if (tipo === 'shopee') { limparCache(String(req.uid)); sairDoRanking(req.uid); apagarCliques(req.uid); }
   removerConexao(req.uid, tipo);
   res.json({ ok: true });
 }));
@@ -370,15 +378,10 @@ app.use(express.static(path.join(raiz, 'public'), { extensions: ['html'] }));
 
 primeiroAcesso();
 iniciarAgenda();
+iniciarRanking();
 reabrirSessoes();
 /* ---------- Painel de resultados da Shopee (API de afiliados da própria conta) ---------- */
-// Credenciais da conta em uso. A conta da administradora também pode usar a chave do servidor.
-function credShopee(req) {
-  const sh = lerConexao(req.uid, 'shopee');
-  if (sh.segredo?.appId && sh.segredo?.secret) return { appId: sh.segredo.appId, secret: sh.segredo.secret, propria: true };
-  if (req.usuario.papel === 'admin' && req.uid === req.usuario.id && shopeeConfigured()) return { appId: config.shopee.appId, secret: config.shopee.secret, propria: false };
-  return null;
-}
+// Só a chave da própria conta entra aqui. A chave do servidor serve apenas para buscar produtos, nunca para resultados.
 app.post('/api/conexoes/shopee/api', auth, rota(async (req, res) => {
   const appId = String(req.body?.appId || '').trim(), secret = String(req.body?.secret || '').trim();
   if (!/^\d{4,}$/.test(appId) || secret.length < 8) throw new Error('Confira o App ID (só números) e o Secret.');
@@ -388,18 +391,19 @@ app.post('/api/conexoes/shopee/api', auth, rota(async (req, res) => {
   const c = lerConexao(req.uid, 'shopee');
   if (!c.ok) throw new Error('Conecte primeiro a sua Shopee com um link de afiliado, depois ligue o painel.');
   salvarConexao(req.uid, 'shopee', c.dados, { ...(c.segredo || {}), appId, secret });
-  limparCache(String(req.uid));
+  limparCache(String(req.uid)); sairDoRanking(req.uid);
+  atualizarRanking(req.uid).catch(e => console.warn('[ranking]', req.uid, e.message));
   res.json({ ok: true });
 }));
 app.delete('/api/conexoes/shopee/api', auth, rota(async (req, res) => {
   const c = lerConexao(req.uid, 'shopee');
   const { appId, secret, ...resto } = c.segredo || {};
   db.prepare('UPDATE conexoes SET segredo = ? WHERE usuario_id = ? AND tipo = ?').run(cifrar(resto), req.uid, 'shopee');
-  limparCache(String(req.uid));
+  limparCache(String(req.uid)); sairDoRanking(req.uid);
   res.json({ ok: true });
 }));
 app.get('/api/painel/shopee', auth, rota(async (req, res) => {
-  const cred = credShopee(req);
+  const cred = chaveShopee(req.uid);
   if (!cred) return res.json({ conectado: false });
   const iso = /^\d{4}-\d{2}-\d{2}$/;
   const hoje = hojeBR();
@@ -408,7 +412,12 @@ app.get('/api/painel/shopee', auth, rota(async (req, res) => {
   if (ate > hoje) ate = hoje;
   if (de > ate) de = ate;
   if (somarDias(ate, -90) > de) de = somarDias(ate, -90); // no máximo 90 dias por consulta
-  res.json({ conectado: true, propria: cred.propria, ...(await relatorio(String(req.uid), cred, de, ate)) });
+  res.json({ conectado: true, ...(await relatorio(String(req.uid), cred, de, ate)), ranking: rankingDe(req.uid), cliques: cliquesDe(req.uid, de, ate) });
+}));
+// Relatório de cliques exportado do Portal do Afiliado (CSV enviado como está).
+app.post('/api/painel/cliques', auth, express.raw({ type: 'text/csv', limit: '20mb' }), rota((req, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Error('Escolha o arquivo do Relatório de cliques.');
+  res.json({ ok: true, ...importarCliques(req.uid, req.body) });
 }));
 
 app.use('/api', (req, res) => res.status(404).json({ erro: 'Rota não encontrada' }));

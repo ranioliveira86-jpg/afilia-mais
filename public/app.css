@@ -515,3 +515,15 @@ h1{font-family:var(--f-display);font-weight:800;letter-spacing:-.01em} h2,h3{fon
 .resumo{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}
 .rank.turbo{background:var(--accent);color:#fff;font-size:12px}
 .tagsrow{display:flex;gap:4px;flex-wrap:wrap}.mini{font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;background:var(--accent-soft);color:var(--accent)}
+/* Comissão confirmada e pendente, dentro do card de comissão */
+.partes{display:flex;flex-direction:column;gap:3px;margin-top:8px;font-size:12.5px}
+.partes span{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.partes b{margin-left:auto}
+.partes i{width:8px;height:8px;border-radius:50%;flex:none}
+.partes .ok{background:var(--ok)}
+.partes .pend-c{background:var(--warn)}
+.kpi .v small{font-size:.55em;font-weight:600;color:var(--muted)}
+@media(max-width:520px){.partes b{margin-left:14px;width:100%}}
+/* Resultados com cinco cards: três em cima e dois embaixo */
+@media(min-width:901px){.kpis.c5{grid-template-columns:repeat(6,minmax(0,1fr))}.kpis.c5 .kpi{grid-column:span 2}.kpis.c5 .kpi:nth-child(n+4){grid-column:span 3}}
+@media(max-width:900px){.kpis.c5 .kpi:last-child{grid-column:1/-1}}
