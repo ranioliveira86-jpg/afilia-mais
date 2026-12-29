@@ -173,6 +173,29 @@ function kpiApp(r) {
   if (!r.app.pedidos) return card('R$ 0,00', 'Ainda não houve vendas pelos links do app neste período. Quando alguém comprar por um link enviado pelo Chô Turbo, a comissão aparece aqui.');
   return card('R$ ' + brl(r.app.comissao), `${r.app.pedidos} pedido${r.app.pedidos > 1 ? 's' : ''} pelos links do app${r.comissao ? ` · ${Math.round(r.app.comissao / r.comissao * 100)}% da comissão` : ''}`);
 }
+function kpiCliques(c) {
+  const card = (v, d, botao) => `<div class="kpi"><div class="label">Cliques</div><div class="v num">${v}</div><div class="d">${d}</div><button class="btn sm" data-cliques="1" style="margin-top:10px">${botao}</button></div>`;
+  if (!c.diasCom) return card('–', 'Sem relatório deste período. Envie o Relatório de cliques da Shopee para ver aqui.', 'Enviar relatório');
+  return card(c.total.toLocaleString('pt-BR'), `${c.app.toLocaleString('pt-BR')} pelos links do app${c.diasCom < c.dias ? ` · relatório cobre ${c.diasCom} de ${c.dias} dias` : ''}`, 'Enviar outro');
+}
+function abrirCliques() {
+  $('#layer').innerHTML = `<div class="ov" id="ov"><div class="modal" style="max-width:520px" role="dialog" aria-modal="true" aria-label="Enviar relatório de cliques"><div class="modal-h"><h2>Relatório de cliques</h2><button class="btn ghost sm" id="mx" aria-label="Fechar">${ic('x')}</button></div>
+    <form class="ed" id="fcliques"><p class="muted" style="margin:0">A Shopee só mostra os cliques no Portal do Afiliado. Exporte de lá e envie aqui.</p>
+    <ol class="steps"><li>No computador, abra o <a href="https://affiliate.shopee.com.br/report/click_report" target="_blank" rel="noopener">Relatório de cliques</a>.</li><li>Escolha o período, toque em Pesquisar e depois em <b>Exportar</b>.</li><li>Baixe o arquivo e envie sem abrir no Excel.</li></ol>
+    <label class="field"><span>Arquivo CSV</span><input class="input" type="file" name="arquivo" accept=".csv,text/csv" required><small>Pode enviar períodos repetidos: cada clique conta uma vez só.</small></label>
+    <div class="err" id="clerr" hidden></div><div class="row" style="justify-content:flex-end"><button class="btn primary" type="submit" id="clbtn">Enviar relatório</button></div></form></div></div>`;
+  $('#mx').onclick = () => { $('#layer').innerHTML = ''; };
+  $('#fcliques').onsubmit = async e => {
+    e.preventDefault(); const arq = e.target.arquivo.files[0], b = $('#clbtn'), el = $('#clerr'); el.hidden = true; b.disabled = true; b.textContent = 'Lendo…';
+    try {
+      if (arq.size > 20 * 1024 * 1024) throw new Error('O arquivo passa de 20 MB. Exporte um período menor.');
+      const resp = await fetch('/api/painel/cliques', { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: arq, credentials: 'same-origin' });
+      const r = await resp.json().catch(() => ({})); if (!resp.ok) throw new Error(r.erro || 'Não consegui ler esse arquivo.');
+      $('#layer').innerHTML = ''; carregarRel(); if ($('#rel')) $('#rel').innerHTML = relConteudo();
+      toast(r.novos ? `${r.novos.toLocaleString('pt-BR')} clique${r.novos > 1 ? 's' : ''} de ${brISO(r.de)} a ${brISO(r.ate)}` : 'Esses cliques já estavam no painel');
+    } catch (er) { el.hidden = false; el.textContent = er.message; b.disabled = false; b.textContent = 'Enviar relatório'; }
+  };
+}
 function relConteudo() {
   if (S.relErro) return `<div class="warn">${esc(S.relErro)}</div><div class="row"><button class="btn sm" id="rel-tentar">Tentar de novo</button></div>`;
   const r = S.rel;
@@ -185,12 +208,13 @@ function relConteudo() {
   const maxD = Math.max(0.01, ...r.dias.map(d => d.comissao));
   const st = r.status, totPed = st.confirmadas + st.pendentes + st.canceladas;
   const rs = n => 'R$ ' + brl(n);
-  return `<div class="kpis">
+  return `<div class="kpis ${r.ranking ? 'c5' : ''}">
     <div class="kpi"><div class="label">Comissão do período</div><div class="v num">${rs(r.comissao)}</div>
       <div class="partes"><span><i class="ok"></i>Confirmada <b class="num">${rs(r.comissaoConfirmada)}</b></span><span><i class="pend-c"></i>Pendente <b class="num">${rs(r.comissaoPendente)}</b></span></div>
       <div class="d">${brISO(r.de)} a ${brISO(r.ate)} · sem cancelados</div></div>
     ${kpiApp(r)}
     <div class="kpi"><div class="label">Pedidos</div><div class="v num">${totPed}</div><div class="d">${st.confirmadas} confirm. · ${st.pendentes} pend. · ${st.canceladas} canc.</div></div>
+    ${kpiCliques(r.cliques)}
     ${r.ranking ? `<div class="kpi"><div class="label">Seu ranking</div><div class="v num">${r.ranking.posicao}º <small>de ${r.ranking.total}</small></div><div class="d">Por comissão, entre os usuários do Chô Turbo. Últimos 30 dias, atualizado uma vez por dia.</div></div>` : ''}
   </div>
   <div class="dash"><div class="card"><div class="card-head"><h2>Performance diária</h2></div>
@@ -685,11 +709,12 @@ function renderView() {
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-wareco],[data-pick],[data-nichor],[data-fclear],[data-marcar],[data-montar],[data-lnew],[data-led],[data-ldel],[data-ltog],[data-lrm],[data-lrun],[data-hc],[data-hs],[data-var],[data-shopee],[data-off],[data-usar],[data-cdel],#wprev,#wnext,#wtoday');
+  const t = e.target.closest('[data-wareco],[data-cliques],[data-pick],[data-nichor],[data-fclear],[data-marcar],[data-montar],[data-lnew],[data-led],[data-ldel],[data-ltog],[data-lrm],[data-lrun],[data-hc],[data-hs],[data-var],[data-shopee],[data-off],[data-usar],[data-cdel],#wprev,#wnext,#wtoday');
   if (!t) return;
   const d = t.dataset;
   try {
     if (d.wareco) return reconectarWA();
+    if (d.cliques) return abrirCliques();
     if (d.pick) { const p = S.prod.itens.find(x => x.itemId === d.pick); S.sel.has(d.pick) ? S.sel.delete(d.pick) : S.sel.set(d.pick, p); const on = S.sel.has(d.pick); t.classList.toggle('on', on); t.setAttribute('aria-checked', on); t.querySelector('.ck').textContent = on ? '✓' : ''; return renderSelbar(); }
     if (d.nichor !== undefined) { S.nichoAtivo = d.nichor; S.q = d.nichor ? NICHO_BUSCA[d.nichor] : ''; return carregarProdutos(); }
     if (d.fclear) { S.filtros = { ...FILTROS0 }; return renderView(); }

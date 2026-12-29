@@ -11,6 +11,7 @@ import { buscarProdutos, extrairAfiliado, imagemDemo, linkAfiliado, produtosDemo
 import { relatorio, limparCache, hojeBR, somarDias } from './relatorio.js';
 import { graphql as graphqlShopee } from './shopee.js';
 import { atualizarRanking, chaveShopee, iniciarRanking, rankingDe, sairDoRanking } from './ranking.js';
+import { apagarCliques, cliquesDe, importarCliques } from './cliques.js';
 import { conexoesPublicas, lerConexao, salvarConexao, removerConexao } from './conexoes.js';
 import { MODELOS_PADRAO, modelosDe } from './modelos.js';
 import { executarLote, iniciarAgenda, loteParaJson, temDestino } from './disparos.js';
@@ -83,7 +84,7 @@ function auth(req, res, next) {
   next();
 }
 const soAdmin = (req, res, next) => (req.usuario.papel === 'admin' ? next() : res.status(403).json({ erro: 'Só a administradora pode fazer isso.' }));
-const rota = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => res.status(400).json({ erro: e.message || 'Erro inesperado' }));
+const rota = fn => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(400).json({ erro: e.message || 'Erro inesperado' }); } };
 
 const tentativas = new Map();
 app.post('/api/login', rota((req, res) => {
@@ -245,10 +246,10 @@ app.get('/api/conexoes', auth, (req, res) => res.json(conexoesPublicas(req.uid))
 app.post('/api/conexoes/shopee', auth, rota(async (req, res) => {
   const afiliadoId = await extrairAfiliado(req.body.link);
   const antes = lerConexao(req.uid, 'shopee');
-  // Trocou de conta de afiliado: a chave do painel era da conta anterior, então sai junto.
-  const trocou = antes.dados.afiliadoId && antes.dados.afiliadoId !== afiliadoId && chaveShopee(req.uid);
+  // Trocou de conta de afiliado: a chave do painel e os cliques eram da conta anterior, então saem junto.
+  const trocou = antes.dados.afiliadoId && antes.dados.afiliadoId !== afiliadoId;
   salvarConexao(req.uid, 'shopee', { afiliadoId, desde: agora() }, trocou ? {} : undefined);
-  if (trocou) { limparCache(String(req.uid)); sairDoRanking(req.uid); }
+  if (trocou) { limparCache(String(req.uid)); sairDoRanking(req.uid); apagarCliques(req.uid); }
   res.json({ ok: true, afiliadoId });
 }));
 
@@ -360,7 +361,7 @@ app.delete('/api/conexoes/:tipo', auth, rota(async (req, res) => {
   const tipo = req.params.tipo;
   if (!['shopee', 'telegram', 'instagram', 'whatsapp'].includes(tipo)) throw new Error('Conexão inválida');
   if (tipo === 'whatsapp') await desconectarWhatsApp(req.uid);
-  if (tipo === 'shopee') { limparCache(String(req.uid)); sairDoRanking(req.uid); }
+  if (tipo === 'shopee') { limparCache(String(req.uid)); sairDoRanking(req.uid); apagarCliques(req.uid); }
   removerConexao(req.uid, tipo);
   res.json({ ok: true });
 }));
@@ -411,7 +412,12 @@ app.get('/api/painel/shopee', auth, rota(async (req, res) => {
   if (ate > hoje) ate = hoje;
   if (de > ate) de = ate;
   if (somarDias(ate, -90) > de) de = somarDias(ate, -90); // no máximo 90 dias por consulta
-  res.json({ conectado: true, ...(await relatorio(String(req.uid), cred, de, ate)), ranking: rankingDe(req.uid) });
+  res.json({ conectado: true, ...(await relatorio(String(req.uid), cred, de, ate)), ranking: rankingDe(req.uid), cliques: cliquesDe(req.uid, de, ate) });
+}));
+// Relatório de cliques exportado do Portal do Afiliado (CSV enviado como está).
+app.post('/api/painel/cliques', auth, express.raw({ type: 'text/csv', limit: '20mb' }), rota((req, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Error('Escolha o arquivo do Relatório de cliques.');
+  res.json({ ok: true, ...importarCliques(req.uid, req.body) });
 }));
 
 app.use('/api', (req, res) => res.status(404).json({ erro: 'Rota não encontrada' }));

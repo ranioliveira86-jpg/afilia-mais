@@ -26,8 +26,9 @@ process.env.APP_SECRET = 'teste';
 
 const { db } = await import('../server/db.js');
 const { salvarConexao } = await import('../server/conexoes.js');
-const { relatorio, resumir, hojeBR } = await import('../server/relatorio.js');
+const { relatorio, resumir, hojeBR, somarDias } = await import('../server/relatorio.js');
 const { atualizarRanking, chaveShopee, rankingDe, sairDoRanking, MINIMO_RANKING } = await import('../server/ranking.js');
+const { apagarCliques, cliquesDe, importarCliques } = await import('../server/cliques.js');
 const { linkAfiliado, linkDoApp } = await import('../server/shopee.js');
 test.after(() => shopee.close());
 
@@ -88,4 +89,25 @@ test('cada conta lê só a própria chave e o ranking só aparece com gente sufi
   assert.equal(r.comissao, 20);
   sairDoRanking(ids[0]);
   assert.equal(rankingDe(ids[4]), null);
+});
+
+test('relatório de cliques: lê, não repete e separa por conta', () => {
+  const a = usuario('ca'), b = usuario('cb'), ontem = somarDias(hoje, -1);
+  const br = iso => iso.split('-').reverse().join('/');
+  const csv = '\uFEFFID dos Cliques,Tempo dos Cliques,Região dos Cliques,Sub_id,Referenciador\n'
+    + `c1,${ontem} 10:00:00,Brazil,choturbo----,"WhatsApp, Web"\nc2,${hoje} 11:00:00,Brazil,----,Others\nc2,${hoje} 11:00:00,Brazil,----,Others\n`;
+  assert.deepEqual(importarCliques(a, Buffer.from(csv)), { total: 2, novos: 2, de: ontem, ate: hoje });
+  assert.equal(importarCliques(a, Buffer.from(`ID dos Cliques;Tempo dos Cliques;Sub_id\r\nc2;${br(hoje)} 11:00;\r\nc3;${br(hoje)} 12:00;fabiapp----\r\n`)).novos, 1);
+  assert.deepEqual(cliquesDe(a, somarDias(hoje, -6), hoje), { total: 3, app: 2, dias: 7, diasCom: 2 });
+  assert.deepEqual(cliquesDe(b, hoje, hoje), { total: 0, app: 0, dias: 1, diasCom: 0 });
+  apagarCliques(a);
+  assert.equal(cliquesDe(a, hoje, hoje).total, 0);
+});
+
+test('relatório errado é recusado com explicação e nada é gravado', () => {
+  const u = usuario('cc');
+  assert.throws(() => importarCliques(u, Buffer.from('PK\u0003\u0004')), /Excel/);
+  assert.throws(() => importarCliques(u, Buffer.from('Produto,Preço\nx,1\n')), /Relatório de cliques/);
+  assert.throws(() => importarCliques(u, Buffer.from('ID dos Cliques,Tempo dos Cliques\nc1,ontem\n')), /data/);
+  assert.equal(cliquesDe(u, hoje, hoje).diasCom, 0);
 });
